@@ -6,6 +6,15 @@ It was built to see how far you can go **without failing the integrity check**: 
 
 > Unofficial. Not made by, or connected with, Eagle Dynamics or any module developer.
 
+![The map page with the HSI, route, units and SAM rings](docs/screenshots/map.jpg)
+
+| | |
+| --- | --- |
+| ![ALL page, F-16C](docs/screenshots/all-f16.jpg) | ![SYS page, F-16C](docs/screenshots/sys-f16.jpg) |
+| ![SMS page, F-16C](docs/screenshots/sms-f16.jpg) | ![SYS page, C-130J](docs/screenshots/sys-c130j.jpg) |
+
+*Map, ALL, SYS and SMS pages for the F-16C, and the SYS page for the C-130J. Pictures taken with simulated flight data.*
+
 ## What you get
 
 **Map page**
