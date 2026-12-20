@@ -1,0 +1,1827 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DCS Live Map</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Live Map">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="/icon.png">
+<link rel="icon" href="/icon.png">
+<link rel="preconnect" href="https://server.arcgisonline.com">
+<link rel="preconnect" href="https://services.arcgisonline.com">
+<style>
+/* Layout: full-screen map; flight readouts top left, controls down the right, measurement bottom left. */
+:root {
+  --ground: #101820; --panel: rgba(16, 24, 32, .9); --edge: #33424f;
+  --text: #eef4f7; --muted: #a3b4c0; --own: #4dd0e1; --foe: #ff8a73; --warn: #ffc857;
+  --face: -apple-system, "Segoe UI", system-ui, sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; overflow: hidden; background: var(--ground); color: var(--text); font: 16px/1.35 var(--face); }
+body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+[hidden] { display: none !important; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; }
+.panel { background: var(--panel); border: 1px solid var(--edge); border-radius: 10px; }
+#top {
+  position: fixed; left: max(16px, env(safe-area-inset-left)); top: max(16px, env(safe-area-inset-top));
+  max-width: calc(100% - 120px); display: flex; flex-direction: column; align-items: flex-start; gap: 8px; pointer-events: none;
+}
+#readouts { display: flex; flex-wrap: wrap; gap: 4px 22px; margin: 0; padding: 10px 16px; }
+#readouts div { min-width: 62px; }
+dt { font-size: 13px; color: var(--muted); }
+dd { margin: 0; font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#zoneAge { padding: 6px 12px; font-size: 14px; color: var(--muted); }
+#status { padding: 8px 14px; border-color: var(--warn); color: var(--warn); }
+#controls {
+  position: fixed; right: max(16px, env(safe-area-inset-right)); top: max(16px, env(safe-area-inset-top));
+  display: flex; flex-direction: column; gap: 8px; width: 92px;
+}
+button {
+  font: 600 15px/1.2 var(--face); color: var(--text); background: var(--panel); border: 1px solid var(--edge);
+  border-radius: 10px; min-height: 48px; padding: 6px 8px; cursor: pointer; touch-action: manipulation;
+}
+button[aria-pressed="true"] { background: var(--own); border-color: var(--own); color: #06222a; }
+button:disabled { color: var(--muted); opacity: .75; cursor: default; }
+button:focus-visible, input:focus-visible { outline: 3px solid var(--warn); outline-offset: 2px; }
+.zoom { font-size: 24px; }
+#measure {
+  position: fixed; left: max(16px, env(safe-area-inset-left)); bottom: max(34px, calc(env(safe-area-inset-bottom) + 14px));
+  padding: 12px 12px 12px 16px; display: flex; gap: 20px; align-items: flex-start; max-width: calc(100% - 140px); user-select: text; -webkit-user-select: text;
+}
+#zoneName { font-size: 18px; font-weight: 600; }
+#zoneSide { color: var(--muted); }
+#zoneSide.friend { color: #8cc4ff; }
+#zoneSide.foe { color: var(--foe); }
+#zoneInfo { white-space: pre-line; color: var(--muted); }
+#field { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 8px 0 0; align-items: baseline; }
+#field dd { font-size: 17px; white-space: normal; }
+#side { display: grid; gap: 8px; min-width: 92px; }
+#samTypes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 10px; }
+#samTypes button { min-height: 44px; min-width: 72px; }
+#coords { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 8px 0 0; align-items: baseline; }
+#coords dd { font-size: 20px; }
+#measure p { margin: 0; font-variant-numeric: tabular-nums; }
+#range { font-size: 20px; font-weight: 600; }
+#credit {
+  position: fixed; right: 0; bottom: 0; padding: 2px 8px; font-size: 12px; color: var(--text); background: var(--panel); pointer-events: none;
+}
+#book { position: fixed; inset: 0; background: var(--ground); display: flex; flex-direction: column; }
+#bookBar { display: flex; gap: 8px; align-items: center; padding: max(10px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left)); }
+#bookBar button { min-width: 64px; }
+#pageName { flex: 1; min-width: 0; margin: 0; font-weight: 600; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sheet { flex: 1; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; text-align: center; }
+#sheet img { display: block; margin: 0 auto; width: 100%; height: auto; }
+#noPages { margin: 18vh auto 0; max-width: 420px; padding: 0 16px; font-size: 18px; color: var(--muted); }
+#sheet.whole img { width: 100%; height: 100%; object-fit: contain; }
+#sys { position: fixed; inset: 0; background: var(--ground); display: flex; flex-direction: column; }
+#sysBar { display: flex; gap: 8px; align-items: center; padding: max(10px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left)); }
+#sysBar p { flex: 1; margin: 0; font-size: 20px; font-weight: 600; }
+#sysBar button { min-width: 96px; }
+#sysBody { flex: 1; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; padding: 0 max(16px, env(safe-area-inset-right)) 24px max(16px, env(safe-area-inset-left)); }
+#sysBody h2 { margin: 18px 0 8px; font-size: 14px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+#sysNone { margin: 18vh auto 0; max-width: 460px; font-size: 18px; color: var(--muted); text-align: center; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 0; }
+.tiles div { padding: 10px 14px; background: var(--panel); border: 1px solid var(--edge); border-radius: 10px; }
+.tiles dd { font-size: 26px; white-space: normal; }
+.tiles div.alert { border-color: var(--foe); }
+.tiles div.alert dd { color: var(--foe); }
+/* F-16 cockpit panels: black glass, green symbology, fixed-width type. */
+#sys { --g: #37e08a; --dim: #2c8f5c; --line: #1c5236; --c: #4dd0e1; --amber: #ffc857; background: #000; font-family: ui-monospace, Menlo, Consolas, monospace; }
+#sysBar { border-bottom: 1px solid var(--line); }
+#sysBar p { font-size: 15px; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); text-align: center; }
+#sysBar button { font-family: inherit; letter-spacing: .1em; background: #030605; border-color: var(--line); color: var(--g); min-height: 44px; }
+#sysNone { color: var(--dim); letter-spacing: .06em; }
+#pit, .glass { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px; margin-top: 12px; }
+.glass .full { grid-column: 1 / -1; }
+/* ALL: every panel in one grid. Flight on top, then engine and fuel, then systems, then stores. */
+#sysPages.all { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 10px; margin-top: 10px; }
+#sysPages.all > div, #sysPages.all #pit { display: contents; }
+#sysPages.all #pit > section { order: 2; }
+#sysPages.all #sysGroups { order: 3; grid-column: 1 / -1; }
+#sysPages.all #pageSms > section { order: 4; }
+#sysPages.all #pageSms > section:last-child { display: none; } /* the stations row already shows the loadout */
+#sysPages.all .glass .full { grid-column: auto; }
+@media (min-width: 720px) { #sysPages.all .glass .full { grid-column: span 2; } }
+#sysPages.all .mfd { padding: 8px 12px 10px; }
+#sysPages.all #adi, #sysPages.all #hsi { max-height: 25vh; }
+#sysPages.all .pfd { grid-template-columns: minmax(64px, .6fr) minmax(120px, 1.4fr) minmax(64px, .6fr); gap: 8px; }
+#sysPages.all .pfd.nav { grid-template-columns: minmax(120px, 1fr) minmax(130px, 1fr); }
+#sysPages.all .pfd .rows dd { font-size: 18px; }
+#sysPages.all .pfd.nav .rows dd { font-size: 15px; }
+#sysPages.all .mfd dt { font-size: 12px; }
+#sysPages.all .rows dd { font-size: 17px; }
+#sysPages.all .rows .big dd { font-size: 28px; }
+#sysPages.all .dials svg { max-height: 21vh; margin: 0 auto; }
+#sysPages.all .fuel { grid-template-columns: minmax(90px, .8fr) minmax(150px, 1.2fr); gap: 8px; }
+#sysPages.all .config dd { font-size: 19px; }
+#sysPages.all .stn b { padding: 6px 1px; font-size: 12px; }
+#sysGroups:empty { display: none; }
+#sysPages.all .rows { gap: 0; }
+#sysPages.all .rows dd { font-size: 15px; }
+#sysPages.all .rows .big dd { font-size: 24px; }
+#sysPages.all .pfd .rows dd { font-size: 16px; line-height: 1.15; }
+#sysPages.all #sysBody .mfd h2, #sysPages.all .mfd h2 { margin-bottom: 2px; }
+#sysPages.all #stations { padding-top: 12px; margin-top: 6px; }
+#sysPages.all .stn i { height: 8px; }
+#sysPages.all .tube { height: 64px; }
+#sysBody { padding-bottom: 8px; }
+#sys .tiles div { background: #030605; border-color: var(--line); }
+#sys .tiles dd { color: var(--g); font-size: 22px; }
+#sys .tiles div.alert { border-color: var(--amber); }
+#sys .tiles div.alert dd { color: var(--amber); }
+.pfd { display: grid; grid-template-columns: minmax(96px, .7fr) minmax(150px, 1.5fr) minmax(96px, .7fr); gap: 12px; align-items: center; }
+.pfd.nav { grid-template-columns: minmax(150px, 1.2fr) minmax(150px, 1fr); }
+.pfd .rows div { flex-direction: column; align-items: flex-start; gap: 0; }
+.pfd.nav .rows div { flex-direction: row; align-items: baseline; }
+.pfd .rows dd { font-size: 24px; }
+.pfd.nav .rows dd { font-size: 18px; }
+.rows .cy dd { color: var(--c); }
+#adi, #hsi { width: 100%; height: auto; max-height: 46vh; display: block; }
+.sky { fill: #1d5f8f; } .gnd { fill: #6b4a24; }
+.hz { stroke: #fff; stroke-width: 1.5; }
+.rung { stroke: #fff; stroke-width: 1.2; }
+.rungN { fill: #fff; font-size: 9px; }
+.ring { fill: none; stroke: #2a3a33; stroke-width: 3; }
+.skyPtr { fill: #fff; }
+.bird { fill: none; stroke: var(--amber); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.birdDot { fill: var(--amber); }
+.flag { fill: var(--amber); font-size: 14px; font-weight: 700; text-anchor: middle; }
+.roseN { fill: #dfe9e4; font-size: 13px; font-weight: 700; text-anchor: middle; }
+.lubber { fill: #fff; }
+.wp { fill: none; stroke: var(--amber); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
+.wind { fill: var(--c); stroke: var(--c); stroke-width: 2; }
+.hdgBox { fill: #000; stroke: var(--g); stroke-width: 1.5; }
+.hdgN { fill: var(--g); font-size: 15px; font-weight: 700; text-anchor: middle; }
+#stations { display: grid; gap: 6px; padding: 26px 0 4px; border-top: 6px solid #2a3a33; border-radius: 60% 60% 0 0 / 22px 22px 0 0; margin-top: 10px; }
+.stn { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; text-align: center; }
+.stn span { color: #9fb0a8; font-size: 13px; }
+.stn i { width: 3px; height: 18px; background: #2a3a33; }
+.stn b { width: 100%; padding: 8px 2px; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; overflow-wrap: anywhere; }
+.stn em { font-style: normal; color: #dfe9e4; font-size: 14px; min-height: 1.3em; }
+.stn.empty b { color: #5c6b64; border-style: dashed; }
+.stn.sel b { background: var(--g); color: #021108; }
+#noStores { margin: 8px 0 0; }
+.mfd { background: #030605; border: 1px solid var(--line); border-radius: 10px; padding: 10px 16px 14px; min-width: 0; }
+#sysBody .mfd h2 { margin: 0 0 6px; color: var(--dim); letter-spacing: .22em; display: flex; justify-content: space-between; }
+.mfd h2 small { font-size: 12px; letter-spacing: .08em; color: var(--muted); }
+.mfd dt { font-size: 14px; letter-spacing: .04em; }
+.mfd dd, .mfd b { color: var(--g); font-weight: 700; }
+.mfd .warn { color: var(--amber); }
+.mfd .off { color: #5c6b64; }
+.dials { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.dials svg { width: 100%; height: auto; display: block; }
+.arc { fill: none; stroke: #2a3a33; stroke-width: 7; }
+.tick { stroke: #dfe9e4; stroke-width: 2; }
+.num { fill: #9fb0a8; font-size: 10px; text-anchor: middle; }
+.needle { stroke: #fff; stroke-width: 3.5; stroke-linecap: round; transition: transform .4s linear; }
+.hub { fill: #fff; }
+.needle.n2 { stroke: var(--c); }
+#pit:not([data-jet="f16"]) .only16, #pit:not([data-jet="f18"]) .only18, #pit:not([data-jet="c130"]) .only130, #pit[data-jet="c130"] .not130 { display: none; }
+.lvl { fill: var(--g); } .lvl.auxL, .lvl.auxR { fill: var(--c); } .lvl.extL, .lvl.extR { fill: #dfe9e4; }
+.val { fill: var(--g); font-size: 22px; font-weight: 700; text-anchor: middle; }
+.lab { fill: #9fb0a8; font-size: 11px; text-anchor: middle; }
+.strip { display: flex; align-items: center; gap: 10px; margin-top: 4px; color: #9fb0a8; font-size: 14px; white-space: nowrap; }
+.strip b { font-size: 20px; }
+.strip .gap { margin-left: auto; }
+.bar { flex: 1; min-width: 40px; height: 14px; background: #14211b; }
+.bar i { display: block; height: 100%; width: 0; background: var(--g); transition: width .4s linear; }
+.fuel { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(170px, 1.1fr); gap: 14px; align-items: center; }
+#tanks { width: 100%; height: auto; }
+.hull { fill: #0c1512; stroke: #2a3a33; stroke-width: 2; stroke-dasharray: 5 4; }
+.tank { fill: #14211b; }
+#tanks .fr { fill: var(--g); } #tanks .al { fill: var(--c); } .ext { fill: #dfe9e4; }
+.tl { fill: #9fb0a8; font-size: 11px; }
+.rows { margin: 0; display: grid; gap: 3px; }
+.rows div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.rows dd { font-size: 20px; }
+.rows .big dd { font-size: 34px; line-height: 1.1; }
+.rows .fr dt { color: var(--g); } .rows .al dt, .rows .al dd { color: var(--c); }
+.rows .rule { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 6px; }
+.hyd { display: grid; grid-template-columns: auto auto 1fr; gap: 18px; align-items: center; }
+.hyd .col { display: flex; gap: 10px; align-items: center; }
+.tube { width: 22px; height: 84px; background: #14211b; display: flex; align-items: flex-end; }
+.tube i { display: block; width: 100%; height: 0; background: var(--g); transition: height .4s linear; }
+.hyd p { margin: 0; color: #9fb0a8; font-size: 14px; }
+.hyd p b { display: block; font-size: 24px; }
+.config { margin: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 14px; }
+.config dd { font-size: 22px; white-space: normal; }
+.config .wide { grid-column: 1 / -1; }
+.config .wide dd { font-size: 17px; }
+#pair { position: fixed; inset: 0; background: var(--ground); display: grid; place-items: center; padding: 16px; }
+#pair form { display: grid; gap: 14px; width: min(340px, 100%); }
+#pair h1 { font-size: 24px; margin: 0; }
+#pair p { margin: 0; color: var(--muted); }
+#pair #pairError { color: var(--foe); min-height: 1.35em; }
+input { font: 600 24px var(--face); letter-spacing: .12em; text-transform: uppercase; padding: 10px 14px; width: 100%; color: var(--text); background: #1b2731; border: 1px solid var(--edge); border-radius: 10px; user-select: text; -webkit-user-select: text; }
+/* Night: dimmer text, highlights and pages. The map itself is darkened in code. */
+body.night { --ground: #05080b; --panel: rgba(6, 10, 14, .92); --edge: #222d36; --text: #a9b5bd; --muted: #7c8a95; --own: #1f7f8d; --foe: #c2614f; --warn: #b08a3c; }
+body.night button[aria-pressed="true"] { color: #d5e6ea; }
+body.night #pageImage { filter: brightness(.5); }
+body.night #zoneSide.friend { color: #6d9cc8; }
+@media (max-width: 500px) { dd { font-size: 18px; } #readouts { gap: 4px 14px; } #readouts div { min-width: 50px; } }
+/* Display frame: the bezel is a ring around the glass; each key sits in the bezel with its label on the glass beside it.
+   A lit label (dark on green) means that item is on. Keys with no job on the current page stay but lose their label. */
+:root { --b: 56px; --lab: #37e08a; }
+body.night { --lab: #1f8f58; }
+#bezel { position: fixed; inset: var(--b); border-radius: 12px; pointer-events: none; z-index: 6;
+  box-shadow: 0 0 0 100vmax #26292d, inset 0 0 0 2px #000, inset 0 0 16px rgba(0, 0, 0, .7); }
+.keys { position: fixed; z-index: 7; display: flex; justify-content: space-around; pointer-events: none; }
+.keys.left, .keys.right { top: calc(var(--b) + 46px); bottom: calc(var(--b) + 46px); flex-direction: column; }
+.keys.left { left: calc(var(--b) + 6px); align-items: flex-start; }
+.keys.right { right: calc(var(--b) + 6px); align-items: flex-end; }
+.keys.top, .keys.bottom { left: calc(var(--b) + 60px); right: calc(var(--b) + 60px); }
+.keys.top { top: calc(var(--b) + 6px); }
+.keys.bottom { bottom: calc(var(--b) + 6px); }
+#tabs { display: contents; }
+.keys button {
+  pointer-events: auto; position: relative; min-height: 0; padding: 5px 7px; border: 0; border-radius: 3px; background: none;
+  font: 700 14px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .08em; white-space: nowrap;
+  color: var(--lab); text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 2px #000;
+}
+.keys button[aria-pressed="true"] { background: var(--lab); color: #021108; text-shadow: none; }
+.keys button::before { /* the key */
+  content: ''; position: absolute; border: 1px solid #101214; border-radius: 7px; background: linear-gradient(#9299a0, #5b6167);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4), inset 0 -2px 0 rgba(0, 0, 0, .25), 0 2px 3px rgba(0, 0, 0, .7);
+}
+.keys button:active::before { background: linear-gradient(#6a7076, #474c51); box-shadow: inset 0 2px 3px rgba(0, 0, 0, .5); }
+.keys button::after { content: ''; position: absolute; inset: -9px; } /* easier to hit */
+.keys.left button::before, .keys.right button::before { top: 50%; margin-top: -24px; height: 48px; width: calc(var(--b) - 16px); }
+.keys.left button::before { left: calc(2px - var(--b)); }
+.keys.right button::before { right: calc(2px - var(--b)); }
+.keys.top button::before, .keys.bottom button::before { left: 50%; margin-left: -29px; width: 58px; height: calc(var(--b) - 16px); }
+.keys.top button::before { top: calc(2px - var(--b)); }
+.keys.bottom button::before { bottom: calc(2px - var(--b)); }
+.keys button[hidden], body.page .keys.map button { display: block !important; color: transparent; background: none; text-shadow: none; pointer-events: none; }
+.keys button:disabled { opacity: 1; color: #5c6b64; }
+#top { left: calc(var(--b) + 104px); top: calc(var(--b) + 40px); max-width: calc(100% - 2 * var(--b) - 208px); }
+#measure { left: calc(var(--b) + 104px); bottom: calc(var(--b) + 40px); max-width: calc(100% - 2 * var(--b) - 208px); }
+#readouts { padding: 4px 12px 5px; gap: 2px 18px; background: rgba(0, 0, 0, .74); border-color: #1c5236; border-radius: 4px; font-family: ui-monospace, Menlo, Consolas, monospace; }
+#readouts div { min-width: 0; }
+#readouts dt { font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: #8fb3a0; }
+#readouts dd { font-size: 16px; font-weight: 700; color: var(--lab); }
+#sysPages.all #adi, #sysPages.all #hsi { max-height: 20vh; }
+#sysPages.all .dials svg { max-height: 17vh; }
+#sysPages.all .tube { height: 52px; }
+#sysBar p { font-size: 12px; }
+#sysBar #tpl { min-height: 30px; min-width: 0; padding: 3px 10px; font-size: 12px; border-radius: 4px; }
+#sysPages.all { gap: 6px; margin-top: 6px; }
+#sysPages.all .mfd { padding: 6px 12px; }
+#sysPages.all #stations { padding-top: 6px; margin-top: 2px; }
+/* One display, not cards: regions share hairlines and the page fills the glass. Flight instruments in the middle,
+   engine and hydraulics on the left, fuel and configuration on the right, stores along the bottom. */
+.mfd { background: #020403; border-radius: 12px; border-color: var(--line); }
+/* Fuel diagram and hydraulic scales */
+.hull { fill: #070c0a; stroke: #2a3a33; stroke-width: 1.5; stroke-dasharray: 5 4; }
+.tank { fill: #101a16; stroke: none; }
+.rim { fill: none; stroke: #3b5247; stroke-width: 1.2; stroke-dasharray: 3 2; }
+.lvl.fr, .lvl.int { fill: var(--g); } .lvl.al { fill: var(--c); } .lvl.ext { fill: #dfe9e4; }
+#tanks .tl { fill: #fff; font-size: 8px; font-weight: 700; text-anchor: middle; paint-order: stroke; stroke: #000; stroke-width: 2.5px; }
+#sysPages.all #tanks .tl, #sysPages.all #tanks .tq { display: none; } /* too small to read there */
+.tq { fill: var(--g); font: 700 10px ui-monospace, Menlo, Consolas, monospace; text-anchor: middle; }
+.tq[data-q^="aux"] { fill: var(--c); font-size: 8px; } .tq[data-q^="ext"] { fill: #dfe9e4; }
+/* C-130J on the SYS page: the wing drawing runs the full width with the amounts on it, the total underneath */
+@media (min-height: 560px) {
+  #sysPages:not(.all) #pit[data-jet="c130"] .fuel { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; gap: 4px; }
+  #sysPages:not(.all) #pit[data-jet="c130"] .fuel .rows { height: auto; }
+  #sysPages:not(.all) #pit[data-jet="c130"] .fuel .rows > div:not(.big) { display: none; }
+  #sysPages:not(.all) #pit[data-jet="c130"] .fuel .rows .big { justify-content: center; gap: 24px; }
+  #sysPages:not(.all) #pit[data-jet="c130"] .hyd { grid-template-columns: auto 1fr; }
+  #sysPages:not(.all) #pit[data-jet="c130"] .hyd .rows dd { font-size: 26px; }
+}
+.feed { fill: none; stroke: var(--amber); stroke-width: 1.5; }
+.eng { fill: #101a16; stroke: var(--amber); stroke-width: 1.5; }
+.scale { display: flex; flex-direction: column; justify-content: space-between; align-self: stretch; margin-left: -6px; font-size: 11px; color: #9fb0a8; line-height: 1; }
+.scale span::before { content: ''; display: inline-block; width: 6px; height: 1px; margin-right: 4px; vertical-align: middle; background: #9fb0a8; }
+/* The SYS page on its own: big panels that share out the whole height of the glass. */
+@media (min-height: 560px) {
+  #sysPages:not(.all), #sysPages:not(.all) #pageSys { height: 100%; }
+  #sysPages:not(.all) #pageSys { display: flex; flex-direction: column; }
+  #sysPages:not(.all) #pit { flex: 1; min-height: 0; margin: 8px 0 6px; gap: 10px; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1.3fr) minmax(0, 2fr) auto auto; }
+  #sysPages:not(.all) #pit > section { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  #sysPages:not(.all) #pit .dials, #sysPages:not(.all) #pit .fuel { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+  #sysPages:not(.all) #pit .dials > div { min-height: 0; height: 100%; }
+  #sysPages:not(.all) #pit .dials svg, #sysPages:not(.all) #tanks { height: 100%; min-height: 0; }
+  #sysPages:not(.all) #pit .fuel { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 20px; }
+  #sysPages:not(.all) #pit .fuel .rows { align-content: space-evenly; height: 100%; }
+  #sysPages:not(.all) #pit .rows .big dd { font-size: 44px; }
+  #sysPages:not(.all) #pit .strip { font-size: 16px; } #sysPages:not(.all) #pit .strip b { font-size: 24px; }
+  #sysPages:not(.all) #pit .tube { height: 96px; width: 30px; }
+  #sysPages:not(.all) #pit .hyd p b { font-size: 30px; }
+  #sysPages:not(.all) #sysGroups:empty { display: none; }
+}
+@media (min-height: 560px) and (min-aspect-ratio: 5/4) { /* held sideways: fuel diagram takes the right half */
+  #sysPages:not(.all) #pit { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); grid-template-rows: minmax(0, 1fr) auto auto; }
+  #sysPages:not(.all) #pit > section:nth-child(2) { grid-column: 2; grid-row: 1 / 4; }
+  #sysPages:not(.all) #pit > section:nth-child(1) { grid-column: 1; grid-row: 1; }
+  #sysPages:not(.all) #pit > section:nth-child(3) { grid-column: 1; grid-row: 2; }
+  #sysPages:not(.all) #pit > section:nth-child(4) { grid-column: 1; grid-row: 3; }
+}
+#sysBody .mfd h2 { font-size: 11px; letter-spacing: .28em; }
+/* FLT and SMS on their own: the same big panels as SYS, sharing out the whole glass. */
+#jetFront { display: none; }
+#sysPages.all .stn.extra { display: none; } /* pods: on the SMS page only */
+.jet { fill: #101a16; stroke: #5d7a6c; stroke-width: 2; }
+@media (min-height: 560px) {
+  #sysPages:not(.all) { display: flex; flex-direction: column; }
+  #sysPages:not(.all) > div { flex: 1; min-height: 0; }
+  #sysPages:not(.all) .glass { margin: 8px 0 6px; gap: 10px; grid-template-columns: minmax(0, 1fr); }
+  #sysPages:not(.all) .glass > section { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  #sysPages:not(.all) #pageFlt { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+  #sysPages:not(.all) .pfd { flex: 1; min-height: 0; gap: 16px; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(110px, .6fr) minmax(0, 2fr) minmax(120px, .6fr); }
+  #sysPages:not(.all) .pfd.nav { grid-template-columns: minmax(0, 1.5fr) minmax(210px, 1fr); }
+  #sysPages:not(.all) #adi, #sysPages:not(.all) #hsi { height: 100%; max-height: none; min-height: 0; }
+  #sysPages:not(.all) .pfd .rows { height: 100%; align-content: space-evenly; }
+  #sysPages:not(.all) .pfd .rows dd { font-size: 30px; line-height: 1.1; }
+  #sysPages:not(.all) .pfd.nav .rows dd { font-size: 22px; }
+  #sysPages:not(.all) #pageSms { grid-template-rows: minmax(0, 1.15fr) auto minmax(0, 1fr); }
+  #sysPages:not(.all) #jetFront { display: block; flex: none; width: 100%; height: auto; margin-top: auto; }
+  #sysPages:not(.all) #stations { margin-bottom: auto; row-gap: 10px; }
+  #sysPages:not(.all) .stn i { display: none; }
+  .pylon { fill: none; stroke: #5d7a6c; stroke-width: 3; display: none; }
+  #jetFront.pylons .pylon { display: inline; }
+  #sysPages:not(.all) #stations { border-top: 0; border-radius: 0; margin-top: 0; padding: 0 0 6px; }
+  #sysPages:not(.all) .stn i { height: 26px; }
+  #sysPages:not(.all) .stn b { padding: 16px 2px; font-size: 14px; }
+  #sysPages:not(.all) .stn em { font-size: 17px; }
+  #sysPages:not(.all) .stn span { font-size: 15px; }
+  #sysPages:not(.all) #pageSms .config { padding: 6px 0 8px; }
+  #sysPages:not(.all) #pageSms .config dd { font-size: 40px; line-height: 1.1; }
+  #sysPages:not(.all) #loadList { overflow-y: auto; align-content: start; gap: 8px; }
+  #sysPages:not(.all) #loadList dd { font-size: 24px; } #sysPages:not(.all) #loadList dt { font-size: 17px; }
+}
+@media (min-height: 560px) and (min-aspect-ratio: 5/4) { /* held sideways */
+  #sysPages:not(.all) #pageFlt { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  #sysPages:not(.all) .pfd, #sysPages:not(.all) .pfd.nav { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto auto; gap: 10px; }
+  #sysPages:not(.all) .pfd svg { order: -1; }
+  #sysPages:not(.all) .pfd .rows { height: auto; }
+  #sysPages:not(.all) .pfd:not(.nav) .rows { grid-template-columns: repeat(3, 1fr); gap: 8px 12px; }
+  #sysPages:not(.all) .pfd.nav .rows { gap: 6px; padding: 0 8%; }
+  #sysPages:not(.all) #pageSms { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); grid-template-rows: minmax(0, 3fr) minmax(0, 1fr); }
+  #sysPages:not(.all) #jetFront, #sysPages:not(.all) #stations { width: 82%; margin-left: auto; margin-right: auto; }
+  #sysPages:not(.all) #pageSms .stn b { padding: 10px 2px; }
+  #sysPages:not(.all) #pageSms .config dd { font-size: 32px; }
+}
+@media (min-width: 700px) and (min-height: 560px) {
+  #sysPages.all {
+    height: calc(100% - 14px); margin: 8px 0 6px; gap: 8px;
+    grid-template-columns: minmax(0, 1.08fr) minmax(0, 1.2fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) auto auto;
+    grid-template-areas: "eng adi fuel" "hyd hsi cfg" "grp grp grp" "stn stn exp";
+  }
+  #sysPages.all.nopit { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto auto; grid-template-areas: "adi hsi" "grp grp" "stn exp"; }
+  #sysPages.all .mfd { padding: 8px 14px; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  #sysPages.all #pageFlt > section:nth-child(1) { grid-area: adi; }
+  #sysPages.all #pageFlt > section:nth-child(2) { grid-area: hsi; }
+  #sysPages.all #pit > section:nth-child(1) { grid-area: eng; }
+  #sysPages.all #pit > section:nth-child(3) { grid-area: hyd; }
+  #sysPages.all #pit > section:nth-child(2) { grid-area: fuel; }
+  #sysPages.all #pit > section:nth-child(4) { grid-area: cfg; }
+  #sysPages.all #sysGroups { grid-area: grp; }
+  #sysPages.all #pageSms > section:nth-child(1) { grid-area: stn; }
+  #sysPages.all #pageSms > section:nth-child(2) { grid-area: exp; }
+  #sysPages.all .pfd, #sysPages.all .dials, #sysPages.all .fuel { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+  #sysPages.all #adi, #sysPages.all #hsi { max-height: none; height: 100%; }
+  #sysPages.all .pfd { grid-template-columns: minmax(70px, .5fr) minmax(0, 1.6fr) minmax(76px, .5fr); }
+  #sysPages.all .pfd.nav { grid-template-columns: minmax(0, 1.1fr) minmax(150px, 1fr); }
+  #sysPages.all .pfd .rows dd { font-size: 19px; }
+  #sysPages.all .pfd.nav .rows dd { font-size: 16px; }
+  #sysPages.all .dials > div { min-height: 0; height: 100%; }
+  #sysPages.all .dials svg { max-height: none; height: 100%; }
+  #sysPages.all #tanks { height: 100%; min-height: 0; }
+  #sysPages.all .rows dd { font-size: 16px; }
+  #sysPages.all .rows .big dd { font-size: 30px; }
+  #sysPages.all .hyd { flex: 1; align-items: center; grid-template-columns: 1fr 1fr; gap: 6px 14px; align-content: space-evenly; }
+  #sysPages.all .hyd .rows { grid-column: 1 / -1; }
+  #sysPages.all #pit > section:nth-child(1) { padding: 8px 8px; }
+  #sysPages.all .dials { gap: 0; }
+  #sysPages.all .pfd { margin-top: 8px; }
+  #sysPages.all .pfd.nav { grid-template-columns: minmax(0, 1.25fr) minmax(140px, .9fr); gap: 4px; }
+  #sysPages.all .pfd:not(.nav) { grid-template-columns: minmax(118px, .55fr) minmax(0, 1.6fr) minmax(76px, .5fr); }
+  #sysPages.all .fuel .rows dd { font-size: 14px; line-height: 1.15; }
+  #sysPages.all .fuel .rows .big dd { font-size: 26px; }
+  #sysPages.all .fuel .rows dt { font-size: 11px; }
+  #sysPages.all .pfd:not(.nav) .rows:first-child { grid-template-columns: 1fr 1fr; gap: 6px 8px; }
+  #sysPages.all .pfd:not(.nav) .rows dd { font-size: 17px; }
+  #sysPages.all .tube { height: 96px; width: 26px; }
+  #sysPages.all .hyd p b { font-size: 28px; }
+  #sysPages.all .config { flex: 1; align-content: space-evenly; }
+  #sysPages.all .config dd { font-size: 24px; }
+  #sysPages.all .config .wide dd { font-size: 16px; }
+  #sysPages.all .strip b { font-size: 22px; }
+  #sysPages.all #stations { border-top-width: 4px; padding-top: 10px; }
+  #sysPages.all .stn b { padding: 8px 1px; font-size: 13px; }
+}
+@media (min-width: 700px) and (min-height: 560px) and (max-aspect-ratio: 5/4) { /* ALL held upright: two columns */
+  #sysPages.all {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1.15fr) minmax(0, 1.1fr) minmax(0, .95fr) auto auto auto;
+    grid-template-areas: "adi adi" "hsi fuel" "eng hyd" "cfg exp" "grp grp" "stn stn";
+  }
+  #sysPages.all.nopit { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) auto auto auto; grid-template-areas: "adi adi" "hsi hsi" "grp grp" "stn stn" "exp exp"; }
+  #sysPages.all .pfd { grid-template-columns: minmax(96px, .5fr) minmax(0, 1.6fr) minmax(110px, .5fr); }
+  #sysPages.all .pfd .rows dd { font-size: 22px; }
+  #sysPages.all .pfd.nav { grid-template-columns: minmax(0, 1fr) minmax(150px, 1fr); }
+  #sysPages.all .pfd.nav .rows dd { font-size: 14px; }
+  #sysPages.all .pfd.nav .rows dt { font-size: 11px; }
+  #sysPages.all .pfd:not(.nav) { grid-template-columns: minmax(190px, .8fr) minmax(0, 1.3fr) minmax(110px, .5fr); }
+  #sysPages.all .pfd:not(.nav) .rows:first-child { grid-template-columns: 1fr 1fr; gap: 6px 10px; }
+  #sysPages.all .tube { height: 70px; }
+  #sysPages.all .config dd { font-size: 22px; }
+}
+#credit { right: calc(var(--b) + 4px); bottom: calc(var(--b) + 2px); background: none; font-size: 10px; opacity: .7; }
+#sys, #book { inset: var(--b); z-index: 5; padding-top: 34px; }
+#sysBar, #bookBar { padding: 4px 16px 6px; }
+@media (max-width: 700px), (max-height: 560px) {
+  :root { --b: 40px; }
+  .keys button { font-size: 11px; padding: 4px; letter-spacing: .03em; }
+  .keys.top, .keys.bottom { left: calc(var(--b) + 30px); right: calc(var(--b) + 30px); }
+  .keys.top button::before, .keys.bottom button::before { width: 44px; margin-left: -22px; }
+  .keys.left button::before, .keys.right button::before { height: 40px; margin-top: -20px; }
+  #top, #measure { left: calc(var(--b) + 70px); max-width: calc(100% - 2 * var(--b) - 140px); }
+}
+</style>
+</head>
+<body>
+<canvas id="map" aria-label="Map"></canvas>
+
+<div id="top">
+  <dl id="readouts" class="panel" hidden>
+    <div><dt>Heading</dt><dd id="hdg"></dd></div>
+    <div><dt>Altitude</dt><dd id="alt"></dd></div>
+    <div><dt>Above ground</dt><dd id="agl"></dd></div>
+    <div><dt>IAS</dt><dd id="ias"></dd></div>
+    <div><dt>TAS</dt><dd id="tas"></dd></div>
+    <div id="bullBox"><dt>Bullseye</dt><dd id="bull"></dd></div>
+    <div id="wpBox" hidden><dt id="wpName">Next waypoint</dt><dd id="wp"></dd></div>
+    <div id="fuelBox" hidden><dt>Fuel</dt><dd id="fuel"></dd></div>
+    <div id="fuelTimeBox" hidden><dt>Fuel lasts</dt><dd id="fuelTime"></dd></div>
+  </dl>
+  <div id="zoneAge" class="panel" hidden></div>
+  <div id="status" class="panel" role="status">Connecting to your PC</div>
+</div>
+
+<!-- The display frame: a bezel with a key beside every label, like the screen in the jet. Our own layout and labels. -->
+<div id="bezel"></div>
+<div class="keys top">
+  <button id="sysShut" type="button" aria-pressed="true" aria-label="Map page">MAP</button>
+  <span id="tabs"><button type="button" data-tab="all" aria-pressed="false">ALL</button><button type="button" data-tab="sys" aria-pressed="false">SYS</button><button type="button" data-tab="flt" aria-pressed="false">FLT</button><button type="button" data-tab="sms" aria-pressed="false">SMS</button></span>
+</div>
+<div class="keys left map">
+  <button id="in" type="button" aria-label="Zoom in">ZOOM +</button>
+  <button id="out" type="button" aria-label="Zoom out">ZOOM &minus;</button>
+  <button id="follow" type="button" aria-pressed="true" aria-label="Follow me">FOLLOW</button>
+  <button id="headup" type="button" aria-pressed="false" aria-label="Heading up">HDG UP</button>
+  <button id="compass" type="button" aria-pressed="true">HSI</button>
+  <button id="layer" type="button" aria-pressed="true" aria-label="Map picture">MAP STR</button>
+</div>
+<div class="keys right map">
+  <button id="zones" type="button" aria-pressed="true">ZONES</button>
+  <button id="sams" type="button" aria-pressed="true" aria-label="SAM rings">SAM</button>
+  <button id="trail" type="button" aria-pressed="true">TRAIL</button>
+  <button id="route" type="button" aria-pressed="true">ROUTE</button>
+  <button id="friends" type="button" aria-pressed="true" aria-label="Friendly units">FRND</button>
+  <button id="foes" type="button" aria-pressed="false" aria-label="Enemy units">FOE</button>
+  <button id="shots" type="button" aria-pressed="true" aria-label="Missiles">MSL</button>
+</div>
+<div class="keys bottom map">
+  <button id="openBook" type="button" aria-label="Kneeboard">KNEEBD</button>
+  <button id="night" type="button" aria-pressed="false">NIGHT</button>
+  <button id="dim" type="button" aria-label="Map brightness">DIM 100%</button>
+  <button id="nearest" type="button" aria-label="Nearest base" hidden>NEAR BASE</button>
+</div>
+
+<div id="measure" class="panel" hidden>
+  <div>
+    <p id="zoneName"></p><p id="zoneSide"></p><p id="range"></p><p id="fromBull"></p><p id="zoneInfo"></p>
+    <dl id="field" hidden></dl>
+    <dl id="coords">
+      <dt>MGRS</dt><dd id="mgrs"></dd>
+      <dt>Deg min sec</dt><dd id="dms"></dd>
+      <dt>Deg min</dt><dd id="point"></dd>
+    </dl>
+    <div id="samTypes" hidden></div>
+  </div>
+  <div id="side">
+    <button id="clear" type="button">Clear</button>
+    <button id="addSam" type="button">Add SAM ring</button>
+    <button id="dropSam" type="button" hidden>Remove ring</button>
+  </div>
+</div>
+<div id="credit"></div>
+
+<div id="book" role="dialog" aria-label="Kneeboard" hidden>
+  <div id="bookBar">
+    <button id="prev" type="button">Back</button>
+    <button id="next" type="button">Next</button>
+    <p id="pageName"></p>
+    <button id="fit" type="button">Whole page</button>
+    <button id="shut" type="button">Close</button>
+  </div>
+  <div id="sheet"><p id="noPages" hidden></p><img id="pageImage" alt=""></div>
+</div>
+
+<div id="sys" role="dialog" aria-label="Systems" hidden>
+  <div id="sysBar">
+    <p id="sysTitle">Systems</p><button id="tpl" type="button" hidden>SHOW F/A-18</button>
+  </div>
+  <div id="sysBody"><p id="sysNone" hidden></p>
+   <div id="sysPages">
+   <div id="pageFlt" class="glass" hidden>
+    <section class="mfd"><h2>Attitude</h2>
+      <div class="pfd">
+        <dl class="rows"><div><dt>IAS</dt><dd id="pIas"></dd></div><div><dt>TAS</dt><dd id="pTas"></dd></div><div><dt>MACH</dt><dd id="pMach"></dd></div><div><dt>AOA</dt><dd id="pAoa"></dd></div><div><dt>G</dt><dd id="pG"></dd></div><div><dt>MAX G</dt><dd id="pMaxG"></dd></div></dl>
+        <svg id="adi" viewBox="-100 -100 200 200" role="img" aria-label="Attitude">
+          <defs><clipPath id="adiClip"><circle r="92"/></clipPath></defs>
+          <g clip-path="url(#adiClip)"><g id="adiRoll"><g id="adiPitch"></g><path class="skyPtr" d="M0 -80 L-6 -70 L6 -70 Z"/></g></g>
+          <circle class="ring" r="92"/><g id="adiScale"></g>
+          <path class="bird" d="M-46 0 H-16 L0 12 L16 0 H46"/><circle class="birdDot" r="2.5"/>
+          <text id="adiOff" class="flag" y="-30" visibility="hidden">NO DATA</text>
+        </svg>
+        <dl class="rows"><div><dt>ALT</dt><dd id="pAlt"></dd></div><div><dt>RALT</dt><dd id="pRalt"></dd></div><div><dt>VVI</dt><dd id="pVvi"></dd></div></dl>
+      </div>
+    </section>
+    <section class="mfd"><h2>HSI <small>MAGNETIC</small></h2>
+      <div class="pfd nav">
+        <svg id="hsi" viewBox="-126 -126 252 252" role="img" aria-label="Compass">
+          <g id="hsiRose"></g>
+          <g id="hsiWind"><path class="wind" d="M0 -98 L-7 -112 L7 -112 Z M0 -124 V-112"/></g>
+          <g id="hsiWp"><path class="wp" d="M0 -62 V-22 M-7 -50 L0 -62 L7 -50 M0 22 V62"/></g>
+          <path class="lubber" d="M0 -94 L-6 -104 L6 -104 Z"/>
+          <path class="bird" d="M0 -14 V14 M-13 0 H13 M-6 12 H6"/>
+          <rect class="hdgBox" x="-22" y="-52" width="44" height="20" rx="3"/><text id="hsiHdg" class="hdgN" x="0" y="-37"></text>
+        </svg>
+        <dl class="rows"><div><dt>STPT</dt><dd id="nStpt"></dd></div><div><dt>BRG / RNG</dt><dd id="nBrg"></dd></div><div><dt>ETE</dt><dd id="nEte"></dd></div><div><dt>BULLSEYE</dt><dd id="nBull"></dd></div><div class="cy"><dt>WIND</dt><dd id="nWind"></dd></div></dl>
+      </div>
+    </section>
+   </div>
+   <div id="pageSms" class="glass" hidden>
+    <section class="mfd full"><h2>Stations</h2><p id="noStores" class="off" hidden></p><svg id="jetFront" viewBox="0 0 600 150" role="img" aria-label="Aircraft from the front"></svg><div id="stations"></div></section>
+    <section class="mfd"><h2>Expendables</h2><dl class="config"><div><dt>CHAFF</dt><dd id="xChaff"></dd></div><div><dt>FLARE</dt><dd id="xFlare"></dd></div><div><dt>GUN</dt><dd id="xGun"></dd></div></dl></section>
+    <section class="mfd"><h2>Loadout</h2><dl id="loadList" class="rows"></dl></section>
+   </div>
+   <div id="pageSys">
+    <div id="pit" hidden>
+      <section class="mfd"><h2 id="engTitle">Engine</h2>
+        <div class="dials"><div id="dRpm"></div><div id="dFtit"></div><div id="dOil"></div></div>
+        <div class="strip"><span class="only16">NOZ POS</span><div class="bar only16"><i id="nozBar"></i></div><b id="noz" class="only16"></b><span class="only130">ENG RPM</span><b id="engRpm" class="only130"></b><span class="gap" id="ffLab">FF</span><b id="ff"></b></div>
+      </section>
+      <section class="mfd"><h2>Fuel <small>LBS</small></h2>
+        <div class="fuel">
+          <svg id="tanks" viewBox="0 0 300 332" role="img" aria-label="Fuel tanks"></svg>
+          <dl class="rows">
+            <div class="big"><dt>TOTAL</dt><dd id="fTot"></dd></div>
+            <div class="fr only16"><dt>FWD / R</dt><dd id="fFr"></dd></div>
+            <div class="al only16"><dt>AFT / L</dt><dd id="fAl"></dd></div>
+            <div class="only130"><dt>TK 1/2</dt><dd id="fT12"></dd></div><div class="only130"><dt>TK 3/4</dt><dd id="fT34"></dd></div><div class="only130 al"><dt>AUX L/R</dt><dd id="fAux"></dd></div><div class="only130"><dt>EXT L/R</dt><dd id="fExtLR"></dd></div><div class="not130"><dt>INTERNAL</dt><dd id="fInt"></dd></div>
+            <div class="not130"><dt>EXTERNAL</dt><dd id="fExt"></dd></div>
+            <div class="rule not130"><dt>ENDURANCE</dt><dd id="fEnd"></dd></div>
+            <div class="only16"><dt>FWD LOW</dt><dd id="fFwdLow"></dd></div>
+            <div class="only16"><dt>AFT LOW</dt><dd id="fAftLow"></dd></div>
+            <div class="only16"><dt>AIR REFUEL</dt><dd id="fAr"></dd></div>
+            <div class="only18"><dt>BINGO</dt><dd id="fBingo"></dd></div>
+            <div class="only18"><dt>LOW FUEL</dt><dd id="fLo"></dd></div>
+          </dl>
+        </div>
+      </section>
+      <section class="mfd"><h2><span id="hydTitle">Hyd · EPU</span> <small>PSI × 1000</small></h2>
+        <div class="hyd">
+          <div class="col"><div class="tube"><i id="hABar"></i></div><div class="scale"><span id="hATop">4</span><span id="hAMid">2</span><span>0</span></div><p><span id="hALab">SYS A</span><b id="hA"></b></p></div>
+          <div class="col not130"><div class="tube"><i id="hBBar"></i></div><div class="scale"><span id="hBTop">4</span><span id="hBMid">2</span><span>0</span></div><p><span id="hBLab">SYS B</span><b id="hB"></b></p></div>
+          <dl class="rows"><div><dt id="epuFuelLab">EPU FUEL</dt><dd id="epuFuel"></dd></div><div><dt id="epuRunLab">EPU</dt><dd id="epuRun"></dd></div><div><dt>CABIN ALT</dt><dd id="cabin"></dd></div></dl>
+        </div>
+      </section>
+      <section class="mfd"><h2>Config</h2>
+        <dl class="config"><div><dt>GEAR</dt><dd id="cGear"></dd></div><div><dt>SPD BRK</dt><dd id="cBrake"></dd></div><div><dt>FLAPS</dt><dd id="cFlaps"></dd></div><div class="wide"><dt>CAUTIONS</dt><dd id="cCaution"></dd></div></dl>
+      </section>
+    </div>
+    <div id="sysGroups"></div>
+   </div>
+   </div>
+  </div>
+</div>
+
+<div id="pair" hidden>
+  <form id="pairForm">
+    <h1>Enter the pairing code</h1>
+    <p>It's in the DCS Live Map window on your PC, under the QR code.</p>
+    <input id="code" type="text" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Pairing code">
+    <p id="pairError" role="alert"></p>
+    <button type="submit">Connect</button>
+  </form>
+</div>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const canvas = $('map'), ctx = canvas.getContext('2d');
+const host = (x, y) => (x + y) % 2 ? 'services' : 'server'; // Esri's two addresses for the same maps, to load more at once
+const LAYERS = {
+  street: { url: (z, x, y) => `https://${host(x, y)}.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/${z}/${y}/${x}`, max: 18, sharp: 0, credit: 'Map: Esri, HERE, Garmin, OpenStreetMap contributors' },
+  satellite: { url: (z, x, y) => `https://${host(x, y)}.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`, max: 18, sharp: 1, credit: 'Imagery: Esri, Maxar, Earthstar Geographics' }
+};
+const saved = (() => { try { return JSON.parse(localStorage.getItem('livemap')) || {}; } catch (e) { return {}; } })();
+const view = { lat: saved.lat ?? 42.2, lon: saved.lon ?? 41.7, zoom: saved.zoom ?? 8 };
+const show = Object.assign({ follow: true, headup: false, zones: true, trail: true, satellite: false, route: true, friends: true, foes: false, night: false, sams: true, shots: true, compass: true, map: true, dim: 100 }, saved.show);
+let own = null, shown = null, ownAt = 0, unitsAt = 0, lastData = 0, linkUp = false;
+let units = [], pending = { seq: -1, got: 0, list: [] }, route = { next: null, list: [] }, target = null, dirty = true;
+let marks = { rev: -1, name: '', asof: null, bull: null, list: [], zones: [], fields: [], pages: [], known: false }, trail = [], turn = 0; // turn: heading-up angle
+
+function save() {
+  try { localStorage.setItem('livemap', JSON.stringify({ lat: view.lat, lon: view.lon, zoom: view.zoom, show })); } catch (e) { /* private mode */ }
+}
+
+// ---- Map maths (Web Mercator)
+const RAD = Math.PI / 180;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const size = z => 256 * Math.pow(2, z);
+const toX = (lon, z) => (lon + 180) / 360 * size(z);
+const toY = (lat, z) => { const s = Math.sin(clamp(lat, -85, 85) * RAD); return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * size(z); };
+const toLon = (x, z) => x / size(z) * 360 - 180;
+const toLat = (y, z) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / size(z)))) / RAD;
+let W = 0, H = 0;
+// The map turns around the middle of the screen, only while following in heading-up.
+const rot = () => show.headup && show.follow && own && shown ? -turn : 0;
+function place(dx, dy) { const a = rot(), c = Math.cos(a), s = Math.sin(a); return { x: dx * c - dy * s + W / 2, y: dx * s + dy * c + H / 2 }; }
+const screen = p => place(toX(p.lon, view.zoom) - toX(view.lon, view.zoom), toY(p.lat, view.zoom) - toY(view.lat, view.zoom));
+function unscreen(x, y) {
+  const a = -rot(), c = Math.cos(a), s = Math.sin(a), dx = x - W / 2, dy = y - H / 2;
+  return { lat: toLat(toY(view.lat, view.zoom) + dx * s + dy * c, view.zoom), lon: toLon(toX(view.lon, view.zoom) + dx * c - dy * s, view.zoom) };
+}
+
+function rangeBearing(a, b) {
+  const p1 = a.lat * RAD, p2 = b.lat * RAD, dl = (b.lon - a.lon) * RAD;
+  const h = Math.sin((p2 - p1) / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
+  const nm = 2 * 3440.065 * Math.asin(Math.sqrt(h));
+  const brg = Math.atan2(Math.sin(dl) * Math.cos(p2), Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl)) / RAD;
+  return { nm, brg };
+}
+const deg3 = d => { const n = Math.round((d % 360 + 360) % 360) || 360; return String(n).padStart(3, '0') + '°'; };
+const dm = (v, pos, neg, w) => {
+  const t = Math.round(Math.abs(v) * 60000); // thousandths of a minute
+  return (v < 0 ? neg : pos) + ' ' + String(Math.floor(t / 60000)).padStart(w, '0') + '°' + (t % 60000 / 1000).toFixed(3).padStart(6, '0') + "'";
+};
+
+const dms = (v, pos, neg, w) => {
+  const t = Math.round(Math.abs(v) * 360000); // hundredths of a second
+  return (v < 0 ? neg : pos) + ' ' + String(Math.floor(t / 360000)).padStart(w, '0') + '°' + String(Math.floor(t % 360000 / 6000)).padStart(2, '0') + "'" + (t % 6000 / 100).toFixed(2).padStart(5, '0') + '"';
+};
+function mgrs(lat, lon) { // WGS84, 1 m
+  let zone = Math.floor((lon + 180) / 6) % 60 + 1;
+  if (lat >= 56 && lat < 64 && lon >= 3 && lon < 12) zone = 32; // Norway
+  if (lat >= 72 && lon >= 0 && lon < 42) zone = lon < 9 ? 31 : lon < 21 ? 33 : lon < 33 ? 35 : 37; // Svalbard
+  const a = 6378137, e2 = 0.00669437999014, ep = e2 / (1 - e2), k = 0.9996, p = lat * RAD, s = Math.sin(p), c = Math.cos(p);
+  const N = a / Math.sqrt(1 - e2 * s * s), T = (s / c) ** 2, C = ep * c * c, A = (lon - (zone * 6 - 183)) * RAD * c;
+  const M = a * ((1 - e2 / 4 - 3 * e2 ** 2 / 64 - 5 * e2 ** 3 / 256) * p - (3 * e2 / 8 + 3 * e2 ** 2 / 32 + 45 * e2 ** 3 / 1024) * Math.sin(2 * p)
+    + (15 * e2 ** 2 / 256 + 45 * e2 ** 3 / 1024) * Math.sin(4 * p) - 35 * e2 ** 3 / 3072 * Math.sin(6 * p));
+  const E = Math.floor(k * N * (A + (1 - T + C) * A ** 3 / 6 + (5 - 18 * T + T * T + 72 * C - 58 * ep) * A ** 5 / 120) + 500000);
+  let n = k * (M + N * s / c * (A * A / 2 + (5 - T + 9 * C + 4 * C * C) * A ** 4 / 24 + (61 - 58 * T + T * T + 600 * C - 330 * ep) * A ** 6 / 720));
+  n = Math.floor(n < 0 ? n + 1e7 : n);
+  const band = 'CDEFGHJKLMNPQRSTUVWXX'[clamp(Math.floor((lat + 80) / 8), 0, 20)];
+  const col = ['STUVWXYZ', 'ABCDEFGH', 'JKLMNPQR'][zone % 3][Math.floor(E / 1e5) - 1];
+  const row = 'ABCDEFGHJKLMNPQRSTUV'[(Math.floor(n / 1e5) + (zone % 2 ? 0 : 5)) % 20];
+  const five = v => String(v % 1e5).padStart(5, '0');
+  return zone + band + ' ' + col + row + ' ' + five(E) + ' ' + five(n);
+}
+
+// ---- Map pictures
+// Each draw lists the pictures it wants, most useful first; only a few load at a time,
+// so pictures for places you already left never hold up the ones you are looking at.
+const tiles = new Map(), PARALLEL = 12, KEEP = 600;
+let wanted = new Map(), loading = 0, lastZoom = 0, zoomedAt = 0;
+function tile(name, z, x, y) {
+  const n = 2 ** z;
+  if (y < 0 || y >= n) return null;
+  const key = name + '/' + z + '/' + ((x % n + n) % n) + '/' + y, t = tiles.get(key);
+  if (!t) return null;
+  tiles.delete(key); tiles.set(key, t); // keep what is in use
+  return !t.ready ? null : show.night ? darkened(name, key, t.img) : t.img;
+}
+// Night pictures: light and dark swapped but colors kept, then dimmed. Made once per picture.
+const dark = new Map(), KEEP_DARK = 220;
+function darkened(name, key, img) {
+  let c = dark.get(key);
+  if (c) dark.delete(key);
+  else {
+    c = document.createElement('canvas'); c.width = c.height = 256;
+    const g = c.getContext('2d'), wash = (op, color) => { g.globalCompositeOperation = op; g.fillStyle = color; g.fillRect(0, 0, 256, 256); };
+    g.drawImage(img, 0, 0, 256, 256);
+    if (name === 'street') { wash('difference', '#fff'); g.globalCompositeOperation = 'hue'; g.drawImage(img, 0, 0, 256, 256); wash('multiply', '#9aa0a8'); }
+    else wash('multiply', '#5a5f66');
+  }
+  dark.set(key, c);
+  while (dark.size > KEEP_DARK) { const old = dark.keys().next().value; dark.get(old).width = 0; dark.delete(old); } // gives the memory back at once
+  return c;
+}
+function want(name, z, x, y, rank) {
+  const n = 2 ** z;
+  if (y < 0 || y >= n) return;
+  x = (x % n + n) % n;
+  const key = name + '/' + z + '/' + x + '/' + y, t = tiles.get(key);
+  if (t && !(t.failed && Date.now() - t.failed > 15000)) return;
+  wanted.set(key, { name, z, x, y, rank });
+}
+function pump() {
+  if (loading >= PARALLEL || !wanted.size) return;
+  for (const [key, w] of [...wanted].sort((a, b) => a[1].rank - b[1].rank)) {
+    if (loading >= PARALLEL) break;
+    wanted.delete(key);
+    const img = new Image(), t = { img, ready: false, failed: 0 };
+    const done = () => { loading--; dirty = true; pump(); };
+    img.onload = () => { t.ready = true; done(); };
+    img.onerror = () => { t.failed = Date.now(); done(); };
+    loading++;
+    tiles.set(key, t);
+    img.src = LAYERS[w.name].url(w.z, w.x, w.y);
+  }
+  while (tiles.size > KEEP) tiles.delete(tiles.keys().next().value);
+}
+function drawTiles() {
+  const name = show.satellite ? 'satellite' : 'street', layer = LAYERS[name];
+  const sharper = layer.sharp && devicePixelRatio > 1.5 ? 1 : 0;
+  const z = clamp(Math.round(view.zoom) + sharper, 2, layer.max), s = 256 * Math.pow(2, view.zoom - z);
+  const left = toX(view.lon, view.zoom) - W / 2, top = toY(view.lat, view.zoom) - H / 2, a = rot();
+  const far = Math.hypot(W, H) / 2, mx = a ? far - W / 2 : 0, my = a ? far - H / 2 : 0; // reach the corners when turned
+  const now = performance.now();
+  if (view.zoom !== lastZoom) { lastZoom = view.zoom; zoomedAt = now; setTimeout(() => { dirty = true; }, 130); }
+  const settled = now - zoomedAt > 120; // don't fetch every level a pinch passes through
+  wanted = new Map();
+  const cover = (level, rank) => {
+    const ws = 256 * Math.pow(2, view.zoom - level);
+    for (let ty = Math.floor((top - my) / ws); ty * ws < top + H + my; ty++)
+      for (let tx = Math.floor((left - mx) / ws); tx * ws < left + W + mx; tx++) want(name, level, tx, ty, rank);
+  };
+  cover(Math.max(2, z - 3), -1); // a few wide pictures first: blurry, but they fill the view at once
+  if (settled && z > 4) { cover(z - 1, 5e4); cover(z - 2, 5e4); } // once the view is done, get ready for zooming out
+  ctx.save(); ctx.translate(W / 2, H / 2); ctx.rotate(a); ctx.translate(-W / 2, -H / 2);
+  for (let ty = Math.floor((top - my) / s) - 1; (ty - 1) * s < top + H + my; ty++) {
+    for (let tx = Math.floor((left - mx) / s) - 1; (tx - 1) * s < left + W + mx; tx++) {
+      const dx = tx * s - left, dy = ty * s - top, off = Math.hypot(dx + s / 2 - W / 2, dy + s / 2 - H / 2);
+      const seen = dx + s > -mx && dx < W + mx && dy + s > -my && dy < H + my && (!a || off < far + s * .71);
+      if (settled) want(name, z, tx, ty, seen ? off : 1e5 + off); // then the middle, then the edges, then just outside
+      if (!seen) continue;
+      const img = tile(name, z, tx, ty);
+      if (img) { ctx.drawImage(img, dx, dy, s + 0.6, s + 0.6); continue; }
+      for (let up = 1; up <= 6 && z - up >= 0; up++) { // meanwhile a blurry wider picture
+        const f = 2 ** up, parent = tile(name, z - up, Math.floor(tx / f), Math.floor(ty / f));
+        if (!parent) continue;
+        const part = parent.width / f, sx = ((tx % f) + f) % f, sy = ((ty % f) + f) % f;
+        ctx.drawImage(parent, sx * part, sy * part, part, part, dx, dy, s + 0.6, s + 0.6);
+        break;
+      }
+      for (let i = 0; i < 4; i++) { // and the closer ones you just zoomed out from
+        const cx = i % 2, cy = i >> 1, child = tile(name, z + 1, tx * 2 + cx, ty * 2 + cy);
+        if (child) ctx.drawImage(child, dx + cx * s / 2, dy + cy * s / 2, s / 2 + 0.6, s / 2 + 0.6);
+      }
+    }
+  }
+  ctx.restore();
+  pump();
+}
+// ---- Drawing on top of the map
+const COLOR = { own: '#4dd0e1', friend: '#5aa9ff', foe: '#ff6b52', route: '#ffc857', ink: '#0b1218' };
+function label(text, x, y, color) {
+  ctx.font = '600 13px -apple-system, "Segoe UI", sans-serif';
+  ctx.lineWidth = 4; ctx.lineJoin = 'round'; ctx.strokeStyle = COLOR.ink; ctx.fillStyle = color;
+  ctx.strokeText(text, x, y); ctx.fillText(text, x, y);
+}
+function arrow(p, angle, r, color) {
+  ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(angle);
+  ctx.beginPath(); ctx.moveTo(0, -r); ctx.lineTo(r * .75, r * .8); ctx.lineTo(0, r * .4); ctx.lineTo(-r * .75, r * .8); ctx.closePath();
+  ctx.fillStyle = color; ctx.strokeStyle = COLOR.ink; ctx.lineWidth = 2.5; ctx.lineJoin = 'round'; ctx.stroke(); ctx.fill(); ctx.restore();
+}
+function line(points, color, width, dash) {
+  for (const [c, w] of [[COLOR.ink, width + 3], [color, width]]) {
+    ctx.beginPath(); points.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
+    ctx.setLineDash(dash || []); ctx.strokeStyle = c; ctx.lineWidth = w; ctx.lineJoin = 'round'; ctx.stroke();
+  }
+  ctx.setLineDash([]);
+}
+
+// ---- F10 drawings: zones, borders, labels and bullseye
+const DASH = { 2: [10, 7], 3: [2, 6], 4: [10, 5, 2, 5], 5: [18, 8], 6: [14, 6, 6, 6] };
+const rgba = c => `rgba(${c[0]},${c[1]},${c[2]},${c[3]})`;
+const readable = c => { const up = v => Math.round(v + (255 - v) * .75); return `rgb(${up(c[0])},${up(c[1])},${up(c[2])})`; }; // dark label colors get lost on the map
+function prepare(m) { // map positions at zoom 0, so drawing is only a multiply
+  m.x = []; m.y = [];
+  for (let i = 0; i + 1 < m.p.length; i += 2) { m.y.push(toY(m.p[i], 0)); m.x.push(toX(m.p[i + 1], 0)); }
+  if (m.k === 2) m.r0 = m.r / (40075016.7 * Math.cos(m.p[0] * RAD) / 256);
+  const pad = m.r0 || 0;
+  m.box = [Math.min(...m.x) - pad, Math.min(...m.y) - pad, Math.max(...m.x) + pad, Math.max(...m.y) + pad];
+  return m;
+}
+function drawShapes() {
+  const f = 2 ** view.zoom, cx = toX(view.lon, 0), cy = toY(view.lat, 0), reach = Math.hypot(W, H) / 2 / f;
+  for (const m of marks.list) {
+    if (m.k === 0 || m.k === 5) continue;
+    if (m.box[2] < cx - reach || m.box[0] > cx + reach || m.box[3] < cy - reach || m.box[1] > cy + reach) continue;
+    ctx.beginPath();
+    if (m.k === 2) { const p = place((m.x[0] - cx) * f, (m.y[0] - cy) * f); ctx.arc(p.x, p.y, Math.max(3, m.r0 * f), 0, 7); }
+    else {
+      for (let i = 0; i < m.x.length; i++) { const p = place((m.x[i] - cx) * f, (m.y[i] - cy) * f); if (i) ctx.lineTo(p.x, p.y); else ctx.moveTo(p.x, p.y); }
+      if (m.k !== 1) ctx.closePath();
+      if (m.k !== 1 && m.f[3] > .01) { ctx.fillStyle = rgba(m.f); ctx.fill(); }
+    }
+    if (m.k === 2 && m.f[3] > .01) { ctx.fillStyle = rgba(m.f); ctx.fill(); }
+    if (m.s !== 0 && m.c[3] > .01) { ctx.setLineDash(DASH[m.s] || []); ctx.strokeStyle = rgba(m.c); ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.stroke(); }
+  }
+  ctx.setLineDash([]);
+}
+let labelBoxes = []; // where zone names are on the screen, for tapping
+function drawLabels() {
+  labelBoxes = [];
+  const f = 2 ** view.zoom, cx = toX(view.lon, 0), cy = toY(view.lat, 0), taken = [];
+  for (const m of marks.list) {
+    if (!m.t && m.k !== 0) continue;
+    if (m.k === 0 ? view.zoom < 9 : view.zoom < 7.5) continue;
+    const p = place((m.x[0] - cx) * f, (m.y[0] - cy) * f);
+    if (p.x < -200 || p.y < -60 || p.x > W + 40 || p.y > H + 40) continue;
+    let x = p.x, lines = (m.t || '').split('\n').map(s => s.trim()).filter(Boolean);
+    if (m.k === 0) {
+      ctx.beginPath(); ctx.arc(p.x, p.y, 4.5, 0, 7); ctx.fillStyle = COLOR.route; ctx.strokeStyle = COLOR.ink; ctx.lineWidth = 2; ctx.stroke(); ctx.fill();
+      x += 10;
+      if (view.zoom < 10.5) continue;
+    }
+    lines = (view.zoom < 9.5 ? lines.slice(0, 1) : lines.slice(0, 4)).map(s => s.length > 42 ? s.slice(0, 41) + '…' : s);
+    if (!lines.length) continue;
+    ctx.font = '600 13px -apple-system, "Segoe UI", sans-serif';
+    const w = Math.max(...lines.map(s => ctx.measureText(s).width)), box = [x, p.y - 12, x + w, p.y - 12 + lines.length * 16];
+    if (taken.some(b => b[0] < box[2] && b[2] > box[0] && b[1] < box[3] && b[3] > box[1])) continue;
+    taken.push(box);
+    if (m.zone) labelBoxes.push({ box, zone: m.zone });
+    lines.forEach((s, i) => label(s, x, p.y + i * 16, m.k === 0 ? COLOR.route : readable(m.c)));
+  }
+}
+function drawBullseye() {
+  if (!marks.bull) return;
+  const p = screen({ lat: marks.bull[0], lon: marks.bull[1] });
+  for (const [c, w] of [[COLOR.ink, 5], ['#ffffff', 2]]) {
+    ctx.strokeStyle = c; ctx.lineWidth = w;
+    for (const r of [5, 12]) { ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, 7); ctx.stroke(); }
+  }
+  label('Bullseye', p.x + 18, p.y + 5, '#ffffff');
+}
+// ---- Airfields from the map's own data
+function drawFields() {
+  if (view.zoom < 7.5) return;
+  for (const f of marks.fields) {
+    const p = screen(f);
+    if (p.x < -60 || p.y < -20 || p.x > W + 20 || p.y > H + 20) continue;
+    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate((parseInt(f.rw, 10) || 0) * 10 * RAD + rot());
+    ctx.beginPath(); ctx.rect(-2.5, -9, 5, 18); ctx.fillStyle = '#e8eef2'; ctx.strokeStyle = COLOR.ink; ctx.lineWidth = 3; ctx.stroke(); ctx.fill();
+    ctx.restore();
+    if (view.zoom >= 8.5 && !(show.zones && f.named)) label(f.n, p.x + 13, p.y + 5, '#e8eef2');
+  }
+}
+
+// ---- Missiles in the air
+const shots = new Map(), TRAIL_MS = 20000;
+let shotsAt = 0;
+function readShots(list) {
+  const now = performance.now(), seen = new Set();
+  shotsAt = now;
+  for (const m of list) {
+    if (m.lat == null || m.lon == null) continue;
+    seen.add(m.id);
+    let o = shots.get(m.id);
+    const last = o && o.trail[o.trail.length - 1], moved = last ? km(last, m) : 0;
+    if (!o || moved > 15) { o = { trail: [], vLat: 0, vLon: 0, angle: null }; shots.set(m.id, o); } // new, or the number was used again
+    else if (moved > .02) {
+      const s = Math.max(.05, (now - last.at) / 1000);
+      o.vLat = (m.lat - last.lat) / s; o.vLon = (m.lon - last.lon) / s; o.angle = rangeBearing(last, m).brg * RAD;
+    }
+    o.f = m.f; o.hdg = m.hdg || 0;
+    o.n = m.n.replace(/^weapons\.\w+\./, '').replace(/^P_(?=\d)/, 'R-').replace(/_/g, '-');
+    o.trail.push({ lat: m.lat, lon: m.lon, at: now });
+    while (now - o.trail[0].at > TRAIL_MS) o.trail.shift();
+  }
+  for (const id of [...shots.keys()]) if (!seen.has(id)) shots.delete(id);
+}
+function drawShots(grid) {
+  const now = performance.now();
+  for (const o of shots.values()) {
+    const last = o.trail[o.trail.length - 1], s = Math.min(1.2, (now - last.at) / 1000); // glide on between two reports
+    const p = screen({ lat: last.lat + o.vLat * s, lon: last.lon + o.vLon * s }), color = o.f ? COLOR.friend : COLOR.foe;
+    const pts = [...o.trail.map(screen), p];
+    ctx.lineCap = 'round';
+    for (const [c, w] of [[COLOR.ink, 6], [o.f ? '#d6ebff' : '#ffd9d0', 3]]) for (let i = 1; i < pts.length; i++) { // the trail fades with age
+      ctx.globalAlpha = Math.max(.08, 1 - (now - o.trail[i - 1].at) / TRAIL_MS);
+      ctx.beginPath(); ctx.moveTo(pts[i - 1].x, pts[i - 1].y); ctx.lineTo(pts[i].x, pts[i].y);
+      ctx.strokeStyle = c; ctx.lineWidth = w; ctx.stroke();
+    }
+    ctx.globalAlpha = 1; ctx.lineCap = 'butt';
+    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate((o.angle != null ? o.angle : o.hdg + grid) + rot());
+    ctx.beginPath(); ctx.moveTo(0, -11); ctx.lineTo(3.5, -3); ctx.lineTo(3.5, 5); ctx.lineTo(7, 10); ctx.lineTo(-7, 10); ctx.lineTo(-3.5, 5); ctx.lineTo(-3.5, -3); ctx.closePath();
+    ctx.fillStyle = color; ctx.strokeStyle = COLOR.ink; ctx.lineWidth = 2.5; ctx.lineJoin = 'round'; ctx.stroke(); ctx.fill(); ctx.restore();
+    if (view.zoom >= 8) label(o.n, p.x + 12, p.y + 4, color);
+  }
+}
+
+// ---- SAM rings: the longest range DCS gives each launcher, in km
+const SAMS = [
+  ['SA-2', 43, /\bSA-?2\b|S[-_]?75/i], ['SA-3', 18, /\bSA-?3\b|s-?125 ln/i], ['SA-5', 255, /\bSA-?5\b|S-?200/i], ['SA-6', 25, /\bSA-?6\b|\bKub 2P25/i],
+  ['SA-8', 10.3, /\bSA-?8\b|\bOsa\b/i], ['SA-9', 4.2, /\bSA-?9\b|Strela-1 /i], ['SA-10', 120, /\bSA-?10\b|S-?300/i], ['SA-11', 50, /\bSA-?11\b/i],
+  ['SA-13', 5, /\bSA-?13\b|Strela-10/i], ['SA-15', 12, /\bSA-?15\b|\bTor 9A331/i], ['SA-19', 8, /\bSA-?19\b|2S6/i], ['SA-22', 20, /\bSA-?22\b|Pantsir/i],
+  ['Hawk', 45, /\bhawk\b/i], ['Patriot', 100, /\bpatriot\b/i], ['NASAMS', 15, /NASAMS/i], ['Roland', 8, /\broland\b/i], ['Rapier', 6.8, /\brapier\b/i], ['HQ-7', 15, /HQ-?7/i],
+  ['IRIS-T', 40, /IRIS-?T/i], ['Avenger', 4.5, /Avenger/i], ['Chaparral', 8.5, /Chaparral/i], ['Linebacker', 4.5, /Linebacker/i], ['Gepard', 4, /Gepard/i], ['ZSU-23', 2.5, /ZSU-23/i]
+];
+const NOT_A_LAUNCHER = /\b(tr|sr|cp|str|cwar|pcp|ecs|epp|amg|cc|radar)\b|_(sr|tr|str|cp)\b|radar|tracker|command|19j6|9s18|9s470|1s91/i;
+const samOf = text => SAMS.find(s => s[2].test(text));
+const samNamed = name => SAMS.find(s => s[0] === name);
+const MY_SAMS = ['SA-2', 'SA-3', 'SA-5', 'SA-6', 'SA-8', 'SA-10', 'SA-11', 'SA-13', 'SA-15', 'SA-19', 'Hawk', 'Patriot'];
+let mine = (() => { try { return JSON.parse(localStorage.getItem('livemap-sams')) || {}; } catch (e) { return {}; } })(), rings = [];
+function saveMine() { try { localStorage.setItem('livemap-sams', JSON.stringify(mine)); } catch (e) { /* private mode */ } }
+// Some servers draw their own threat circles and put the label on the edge, so that label is not where the SAM is.
+const AREA = /zone|threat|range|ring|wez|area|envelope|coverage/i;
+function roundShapes() {
+  const out = [];
+  for (const m of marks.list) {
+    if (m.k === 2) { if (m.r > 3000) out.push({ lat: m.p[0], lon: m.p[1], km: m.r / 1000 }); continue; }
+    const w = m.box[2] - m.box[0], h = m.box[3] - m.box[1];
+    if (m.k === 5 || m.k === 0 || m.x.length < 16 || Math.abs(w - h) > .1 * Math.max(w, h)) continue;
+    const at = { lat: toLat((m.box[1] + m.box[3]) / 2, 0), lon: toLon((m.box[0] + m.box[2]) / 2, 0) }, r = km(at, { lat: at.lat, lon: toLon(m.box[2], 0) });
+    if (r > 3) out.push({ ...at, km: r });
+  }
+  return out;
+}
+function findRings() {
+  const drawn = marks.round = marks.round || roundShapes();
+  const out = [], near = (type, p, within) => out.find(r => r.type === type && km(r, p) < within);
+  if (own && own.objects !== false) for (const u of units) { // enemy launchers the server shares
+    if (u.f || u.k !== 'ground' || NOT_A_LAUNCHER.test(u.n)) continue;
+    const s = samOf(u.n);
+    if (s && !near(s[0], u, 5)) out.push({ type: s[0], km: s[1], lat: u.lat, lon: u.lon });
+  }
+  for (const m of marks.list) { // F10 labels that name one, unless it is ours or already has its own circle
+    if (m.k !== 5 && m.k !== 0) continue;
+    const first = (m.t || '').split('\n')[0].trim(), s = first.length < 30 && samOf(first);
+    if (!s) continue;
+    const said = /\bblue\b/i.test(first) ? BLUE : /\bred\b/i.test(first) ? RED : m.k === 5 ? sideOf(m.c) : 0, at = { lat: m.p[0], lon: m.p[1] };
+    if (said && own && said === own.side) continue;
+    if (AREA.test(first) || drawn.some(c => { const d = km(at, c); return d < 5 || Math.abs(d - c.km) < c.km * .15; })) continue;
+    if (!near(s[0], at, 5)) out.push({ type: s[0], km: s[1], ...at });
+  }
+  for (const r of mine[marks.name] || []) { const s = samNamed(r.type); if (s) out.push({ type: r.type, km: s[1], lat: r.lat, lon: r.lon, mine: r }); }
+  return out;
+}
+const addedAt = p => (mine[marks.name] || []).find(r => km(r, p) < .5); // a ring you put there yourself
+function drawRings() {
+  rings = findRings();
+  for (const r of rings) {
+    const p = screen(r), px = r.km * 1000 / (40075016.7 * Math.cos(r.lat * RAD) / size(view.zoom));
+    if (p.x + px < 0 || p.y + px < 0 || p.x - px > W || p.y - px > H) continue;
+    ctx.beginPath(); ctx.arc(p.x, p.y, px, 0, 7); ctx.fillStyle = 'rgba(255,80,60,.07)'; ctx.fill();
+    for (const [c, w] of [[COLOR.ink, 4], [COLOR.foe, 2]]) { ctx.setLineDash([12, 7]); ctx.strokeStyle = c; ctx.lineWidth = w; ctx.stroke(); }
+    ctx.setLineDash([]);
+    ctx.beginPath(); ctx.moveTo(p.x, p.y - 7); ctx.lineTo(p.x + 7, p.y + 6); ctx.lineTo(p.x - 7, p.y + 6); ctx.closePath();
+    ctx.fillStyle = COLOR.foe; ctx.strokeStyle = COLOR.ink; ctx.lineWidth = 2.5; ctx.stroke(); ctx.fill();
+    if (px > 24) { const t = r.type + '  ' + miles(r.km / 1.852) + ' nm'; ctx.font = '600 13px -apple-system, "Segoe UI", sans-serif'; label(t, p.x - ctx.measureText(t).width / 2, p.y + 22, COLOR.foe); }
+  }
+}
+
+// ---- Zones you can tap: a label, plus the circle or box it belongs to, which shows who holds it
+const RED = 1, BLUE = 2, RUNWAY_KM = 6;
+const NOTE = /^(objective|protected|hq\b|op-)/i; // labels that aren't places you hold
+function sideOf([r, g, b, a]) {
+  if (a < .05) return 0;
+  if (r > 120 && r > g * 1.4 && r > b * 1.4 && Math.abs(g - b) < r * .3) return RED;
+  return b > 120 && b > r * 1.5 && b >= g * .9 ? BLUE : 0;
+}
+const km = (a, b) => rangeBearing(a, b).nm * 1.852;
+function findZones(list, fields) {
+  const areas = [];
+  for (const m of list) {
+    if (m.k === 2) areas.push({ lat: m.p[0], lon: m.p[1], km: m.r / 1000, side: sideOf(m.f) || sideOf(m.c) });
+    else if (m.k === 6) { // boxes; border strips are also boxes, so skip the thin ones
+      const n = m.x.length - (m.x[0] === m.x[m.x.length - 1] && m.y[0] === m.y[m.y.length - 1] ? 1 : 0);
+      let area = 0, edge = 0, x = 0, y = 0;
+      for (let i = 0; i < n; i++) { const j = (i + 1) % n; area += m.x[i] * m.y[j] - m.x[j] * m.y[i]; edge += Math.hypot(m.x[j] - m.x[i], m.y[j] - m.y[i]); x += m.x[i] / n; y += m.y[i] / n; }
+      const at = { lat: toLat(y, 0), lon: toLon(x, 0) };
+      if (Math.abs(area) / 2 / (edge * edge || 1) > .02) areas.push({ ...at, km: km(at, { lat: m.p[0], lon: m.p[1] }), side: sideOf(m.f) || sideOf(m.c) });
+    }
+  }
+  const zones = [];
+  for (const m of list) {
+    if (m.k !== 5 || !m.t || m.t.length > 160) continue;
+    const at = { lat: m.p[0], lon: m.p[1] }, lines = m.t.split('\n').map(s => s.trim()).filter(Boolean);
+    const mine = areas.map(a => ({ a, d: km(at, a) })).filter(o => o.a.km < 60 && o.d <= Math.max(o.a.km * 1.5, 1.5));
+    const owned = mine.filter(o => o.a.side).sort((p, q) => p.a.km - q.a.km)[0], side = owned ? owned.a.side : sideOf(m.c);
+    const here = mine.filter(o => o.a.km < 15).sort((p, q) => p.a.km - q.a.km)[0];
+    if ((!here && !side) || NOTE.test(lines[0])) continue; // just a note on the map
+    const c = here ? here.a : at;
+    const field = fields.map(f => ({ f, d: km(c, f) })).filter(o => o.d < RUNWAY_KM).sort((p, q) => p.d - q.d).map(o => o.f)[0] || null;
+    if (field) field.named = true; // the zone's own label is enough
+    zones.push(m.zone = { lat: c.lat, lon: c.lon, name: lines[0], info: lines.slice(1, 6).join('\n'), side, runway: !!field, field });
+  }
+  return zones;
+}
+const HELO = /^(AH-|CH-|UH-|OH-|SA342|Ka-|Mi-)/;
+function nearestBase() {
+  if (!own || !own.side) return null;
+  const friends = marks.zones.filter(z => z.side === own.side && (z.runway || HELO.test(own.name)));
+  return friends.map(z => ({ z, nm: rangeBearing(own, z).nm })).sort((a, b) => a.nm - b.nm)[0];
+}
+
+async function loadMarks(rev) {
+  if (rev === marks.rev) return;
+  try {
+    const r = await fetch('/marks');
+    if (!r.ok) return;
+    const m = await r.json();
+    const list = m.marks.filter(x => x.p.length > 1).map(prepare), fields = m.fields.map(f => ({ ...f, lat: f.p[0], lon: f.p[1] }));
+    if (target && (target.zone || target.field || target.ring)) target = null; // it may have changed hands
+    marks = { rev: m.rev, name: m.name, asof: m.asof, bull: m.bull, list, zones: findZones(list, fields), fields, known: m.known, pages: m.pages.map((p, i) => ({ ...p, i })) };
+    if (!$('book').hidden) openPage(0);
+    dirty = true;
+  } catch (e) { console.error(e); } // the next notice tries again
+}
+function draw() {
+  const d = devicePixelRatio || 1;
+  if (canvas.width !== Math.round(innerWidth * d) || canvas.height !== Math.round(innerHeight * d)) {
+    canvas.width = Math.round(innerWidth * d); canvas.height = Math.round(innerHeight * d);
+  }
+  W = innerWidth; H = innerHeight;
+  ctx.setTransform(d, 0, 0, d, 0, 0);
+  ctx.fillStyle = show.map ? '#101820' : '#000'; ctx.fillRect(0, 0, W, H);
+  if (show.map) drawTiles();
+  if (show.map && show.dim < 100) { ctx.fillStyle = 'rgba(0,0,0,' + (1 - show.dim / 100) + ')'; ctx.fillRect(0, 0, W, H); } // dims the picture only; symbols stay bright
+  if (show.zones) { ctx.globalAlpha = show.night ? .6 : 1; drawShapes(); ctx.globalAlpha = 1; drawBullseye(); }
+  drawFields();
+  if (show.sams) drawRings(); else rings = [];
+  if (show.trail && trail.length > 1) {
+    let part = [];
+    for (const t of [...trail, shown ? { lat: shown.lat, lon: shown.lon } : null]) {
+      if (!t || t.gap) { if (part.length > 1) line(part, COLOR.own, 2); part = []; }
+      if (t) part.push(screen(t));
+    }
+    if (part.length > 1) line(part, COLOR.own, 2);
+  }
+
+  if (show.route && route.list.length) {
+    const pts = route.list.map(screen);
+    line(pts, COLOR.route, 2.5);
+    pts.forEach((p, i) => {
+      const next = route.list[i].n === route.next;
+      ctx.beginPath(); ctx.arc(p.x, p.y, next ? 9 : 6, 0, 7);
+      ctx.fillStyle = next ? COLOR.route : COLOR.ink; ctx.strokeStyle = next ? COLOR.ink : COLOR.route; ctx.lineWidth = 2.5; ctx.fill(); ctx.stroke();
+      label(String(route.list[i].n), p.x + 12, p.y + 5, COLOR.route);
+    });
+  }
+  const grid = own ? own.grid || 0 : 0;
+  for (const u of units) {
+    if (!(u.f ? show.friends : show.foes)) continue;
+    const p = screen(u), color = u.f ? COLOR.friend : COLOR.foe;
+    if (p.x < -40 || p.y < -40 || p.x > W + 40 || p.y > H + 40) continue;
+    const flying = u.k === 'air' || u.k === 'heli';
+    if (flying) arrow(p, (u.hdg || 0) + grid + rot(), 10, color);
+    else {
+      ctx.fillStyle = color; ctx.strokeStyle = COLOR.ink; ctx.lineWidth = 2; ctx.beginPath();
+      if (u.k === 'sea') { ctx.moveTo(p.x, p.y - 7); ctx.lineTo(p.x + 7, p.y); ctx.lineTo(p.x, p.y + 7); ctx.lineTo(p.x - 7, p.y); ctx.closePath(); }
+      else ctx.rect(p.x - 5, p.y - 5, 10, 10);
+      ctx.stroke(); ctx.fill();
+    }
+    if (view.zoom >= (flying ? 8 : 11)) label(u.n + (flying && u.alt != null ? '  ' + Math.round(u.alt * 3.28084 / 100) / 10 + 'k' : ''), p.x + 13, p.y + 4, color);
+  }
+  if (show.shots) drawShots(grid);
+  if (show.zones) drawLabels(); else labelBoxes = [];
+  if (target) {
+    const p = screen(target);
+    if (shown) line([screen(shown), p], '#ffffff', 2, [8, 6]);
+    ctx.beginPath(); ctx.arc(p.x, p.y, 10, 0, 7); ctx.moveTo(p.x - 16, p.y); ctx.lineTo(p.x + 16, p.y); ctx.moveTo(p.x, p.y - 16); ctx.lineTo(p.x, p.y + 16);
+    ctx.strokeStyle = COLOR.ink; ctx.lineWidth = 5; ctx.stroke(); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.stroke();
+  }
+  if (show.compass) drawCompass(grid);
+  if (shown && own && !show.compass) arrow(screen(shown), (own.hdg || 0) + grid + rot(), 17, COLOR.own); // the HSI draws its own aircraft symbol
+}
+
+// ---- Compass: a bearing ring around your aircraft with a round-number range, and a half-range ring inside it.
+const RANGES = [0.5, 1, 2, 5, 10, 20, 40, 80, 160, 320, 640];
+function drawCompass(grid) {
+  const c = shown && own ? screen(shown) : { x: W / 2, y: H / 2 };
+  const lat = shown && own ? shown.lat : view.lat;
+  const nmPerPx = 40075016.686 * Math.cos(lat * RAD) / size(view.zoom) / 1852;
+  const most = Math.max(80, Math.min(W / 2 - 200, H / 2 - 150)) /* keeps the card inside the glass, clear of the key labels */, range = [...RANGES].reverse().find(r => r <= most * nmPerPx) || RANGES[0], R = range / nmPerPx;
+  const green = show.night ? '#1f8f58' : '#37e08a', a0 = rot() + (own && own.mag != null ? own.hdg + grid - own.mag : 0); // screen angle of magnetic north
+  const at = (deg, r) => { const a = a0 + deg * RAD; return { x: c.x + r * Math.sin(a), y: c.y - r * Math.cos(a) }; };
+  const stroke = (path, color, width, dash) => {
+    ctx.setLineDash(dash || []); ctx.lineJoin = 'round';
+    ctx.strokeStyle = COLOR.ink; ctx.lineWidth = width + 3; ctx.stroke(path);
+    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke(path); ctx.setLineDash([]);
+  };
+  // The card: a tick every 5 degrees, longer at 10 and 30, numbers turned to follow the ring like the real instrument.
+  const rose = new Path2D(), half = new Path2D();
+  rose.arc(c.x, c.y, R, 0, 7);
+  for (let d = 0; d < 360; d += 5) { const a = at(d, R), b = at(d, R - (d % 30 === 0 ? 17 : d % 10 === 0 ? 11 : 6)); rose.moveTo(a.x, a.y); rose.lineTo(b.x, b.y); }
+  half.arc(c.x, c.y, R / 2, 0, 7);
+  stroke(rose, green, 1.5); stroke(half, green, 1, [2, 7]);
+  const mono = (text, x, y, color, px) => {
+    ctx.font = '700 ' + px + 'px ui-monospace, Menlo, Consolas, monospace';
+    ctx.lineWidth = 4; ctx.lineJoin = 'round'; ctx.strokeStyle = COLOR.ink; ctx.fillStyle = color; ctx.strokeText(text, x, y); ctx.fillText(text, x, y);
+  };
+  ctx.textAlign = 'center';
+  for (let d = 0; d < 360; d += 30) {
+    const p = at(d, R - 31), main = d % 90 === 0;
+    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(a0 + d * RAD);
+    mono({ 0: 'N', 90: 'E', 180: 'S', 270: 'W' }[d] || String(d / 10), 0, main ? 7 : 6, main ? '#ffffff' : green, main ? 19 : 16);
+    ctx.restore();
+  }
+  const window_ = (title, text, x, y) => { // a small readout window, as on the instrument's top corners
+    ctx.font = '700 17px ui-monospace, Menlo, Consolas, monospace';
+    const w = Math.max(64, ctx.measureText(text).width + 16);
+    x = clamp(x, w / 2 + 140, W - w / 2 - 140); // stay clear of the key labels down both sides
+    ctx.fillStyle = 'rgba(0,0,0,.82)'; ctx.strokeStyle = green; ctx.lineWidth = 1.2;
+    ctx.fillRect(x - w / 2, y - 13, w, 26); ctx.strokeRect(x - w / 2, y - 13, w, 26);
+    ctx.fillStyle = '#ffffff'; ctx.fillText(text, x, y + 6);
+    mono(title, x, y - 19, green, 11);
+  };
+  const live = shown && own, k = Math.SQRT1_2, name = r => (r < 1 ? r.toFixed(1) : String(r));
+  mono(name(range / 2), c.x - R * k / 2 - 12, c.y + R * k / 2 + 14, green, 12);
+  window_('RNG NM', name(range), c.x - R * .86, c.y + R * .86);
+  if (!live) { ctx.textAlign = 'start'; return; }
+
+  const heading = (own.mag != null ? own.mag : own.hdg + grid) / RAD, hs = a0 + heading * RAD;
+  // Fixed index (lubber line) at your heading, outside the card.
+  const tip = at(heading, R + 2), l = at(heading - 330 / R, R + 16), r = at(heading + 330 / R, R + 16), lub = new Path2D();
+  lub.moveTo(tip.x, tip.y); lub.lineTo(l.x, l.y); lub.lineTo(r.x, r.y); lub.closePath();
+  ctx.fillStyle = '#ffffff'; ctx.strokeStyle = COLOR.ink; ctx.lineWidth = 2.5; ctx.lineJoin = 'round'; ctx.stroke(lub); ctx.fill(lub);
+
+  // Course arrow and deviation bar: the course is the leg into the next waypoint; the bar lies on that leg, to map scale.
+  const i = show.route && route.next != null ? route.list.findIndex(w => w.n === route.next) : -1, wp = i >= 0 ? route.list[i] : null;
+  // In the F-16 the course, range and mode come from the jet's own HSI; the bearing pointer and bar are worked out
+  // against the next waypoint, so they are only drawn in NAV mode (the map does not know where a TACAN station is).
+  const jet = sys && sys.ehsi && sys.ehsi.crs != null ? sys.ehsi : null, steer = !jet || jet.mode === 'NAV';
+  if (jet) window_('MODE', (jet.pls ? 'PLS ' : '') + (jet.mode || '---'), c.x, c.y + R + 34);
+  if (jet && !(wp && steer)) {
+    ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(a0 + jet.crs * RAD);
+    const arm = new Path2D(), top = -(R - 44);
+    arm.moveTo(0, -top); arm.lineTo(0, top + 14); arm.moveTo(-9, top + 16); arm.lineTo(0, top); arm.lineTo(9, top + 16); arm.closePath();
+    arm.moveTo(-8, -top); arm.lineTo(8, -top);
+    stroke(arm, COLOR.route, 2.2); ctx.restore();
+    window_('DIST NM', jet.rng == null ? '---' : jet.rng.toFixed(1), c.x - R * .86, c.y - R * .86);
+    window_('CRS', deg3(jet.crs), c.x + R * .86, c.y - R * .86);
+  } else if (wp) {
+    const to = rangeBearing(shown, wp), from = i > 0 ? route.list[i - 1] : null;
+    const leg = from ? rangeBearing(from, wp).brg : to.brg, crs = jet ? jet.crs : compass(leg);
+    const off = from ? rangeBearing(from, shown) : null;
+    const xtk = jet ? -to.nm * Math.sin((compass(to.brg) - crs) * RAD) : off ? off.nm * Math.sin((off.brg - leg) * RAD) : 0; // nm right of course
+    const full = R * .3, dev = clamp(-xtk / nmPerPx, -full, full);
+    ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(a0 + crs * RAD);
+    const arm = new Path2D(), bar = new Path2D(), dots = new Path2D(), top = -(R - 44), gap = R * .42;
+    arm.moveTo(0, -gap); arm.lineTo(0, top + 14); arm.moveTo(-9, top + 16); arm.lineTo(0, top); arm.lineTo(9, top + 16); arm.closePath();
+    arm.moveTo(0, gap); arm.lineTo(0, -top); arm.moveTo(-8, -top); arm.lineTo(8, -top);
+    bar.moveTo(dev, -gap + 5); bar.lineTo(dev, gap - 5);
+    for (const d of [-2, -1, 1, 2]) { dots.moveTo(d * full / 2 + 3, 0); dots.arc(d * full / 2, 0, 3, 0, 7); }
+    stroke(dots, '#ffffff', 1.2); stroke(arm, COLOR.route, 2.2); stroke(bar, COLOR.route, 3.2);
+    ctx.restore();
+    // Bearing pointer: where the waypoint actually is, on the outside of the card.
+    const b = compass(to.brg), bt = at(b, R + 3), bl = at(b - 330 / R, R + 17), br = at(b + 330 / R, R + 17), ptr = new Path2D();
+    ptr.moveTo(bt.x, bt.y); ptr.lineTo(bl.x, bl.y); ptr.lineTo(br.x, br.y); ptr.closePath();
+    ctx.fillStyle = COLOR.route; ctx.strokeStyle = COLOR.ink; ctx.lineWidth = 2.5; ctx.stroke(ptr); ctx.fill(ptr);
+    const far = jet && jet.rng != null ? jet.rng : to.nm;
+    window_('DIST NM', far < 100 ? far.toFixed(1) : String(Math.round(far)), c.x - R * .86, c.y - R * .86);
+    window_('CRS', deg3(crs), c.x + R * .86, c.y - R * .86);
+  }
+  window_('HDG', deg3(heading), c.x + R * .86, c.y + R * .86);
+  ctx.textAlign = 'start';
+
+  // Aircraft symbol in the middle, nose on your heading.
+  ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(hs);
+  const plane = new Path2D();
+  plane.moveTo(0, -18); plane.lineTo(0, 16); plane.moveTo(-15, -2); plane.lineTo(15, -2); plane.moveTo(-7, 13); plane.lineTo(7, 13);
+  ctx.lineCap = 'round'; stroke(plane, '#ffffff', 3); ctx.lineCap = 'butt';
+  ctx.restore();
+}
+
+// ---- Text panels
+const setText = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; };
+const feet = m => m == null ? '–' : (Math.round(m * 3.28084 / 10) * 10).toLocaleString('en-US') + ' ft';
+// A bearing as your compass shows it, when DCS shares the magnetic heading.
+const compass = b => b - (own && own.mag != null ? (own.hdg + (own.grid || 0) - own.mag) / RAD : 0);
+const miles = nm => nm < 10 ? nm.toFixed(1) : String(Math.round(nm));
+const fromBull = p => { const r = rangeBearing({ lat: marks.bull[0], lon: marks.bull[1] }, p); return deg3(compass(r.brg)) + ' / ' + miles(r.nm); };
+const minutes = nm => { // at your present speed
+  if (!own || !(own.tas > 15)) return '';
+  const m = nm * 1852 / own.tas / 60;
+  return m >= 600 ? '' : ', ' + (m < 1 ? 'under 1 min' : Math.round(m) + ' min');
+};
+const FIELD = [['rw', 'Runways'], ['atc', 'Tower'], ['tac', 'TACAN'], ['ils', 'ILS'], ['vor', 'VOR'], ['ndb', 'Beacon kHz']];
+let cardFor = null;
+function card(f) { // the airfield card
+  if (f === cardFor) return;
+  cardFor = f;
+  $('field').replaceChildren(); $('field').hidden = !f;
+  if (f) for (const [key, name] of FIELD) {
+    if (!f[key]) continue;
+    const dt = document.createElement('dt'), dd = document.createElement('dd');
+    dt.textContent = name; dd.textContent = f[key]; $('field').append(dt, dd);
+  }
+}
+const knots = v => v == null ? '–' : Math.round(v * 1.943844) + ' kt';
+
+// ---- Systems page: its own screen, so the map stays simple. A tile is hidden when DCS gives no value for it.
+let sys = null, sysAt = 0, maxG = null;
+const pitNow = () => sys && Date.now() - sysAt < 3000 ? sys.f16 || sys.f18 || sys.c130 || null : null; // F-16 or F/A-18 cockpit gauges
+const pounds = lb => (Math.round(lb / 10) * 10).toLocaleString('en-US') + ' lb';
+
+// A round gauge: 240 degree arc, numbered ticks, needle and a digital value. Returns a function that sets it.
+function dial(el, label, min, max, marks, show) {
+  const at = v => 150 + (v - min) / (max - min) * 240;
+  const pt = (v, r) => { const a = at(v) * RAD; return [(70 + r * Math.cos(a)).toFixed(1), (70 + r * Math.sin(a)).toFixed(1)]; };
+  const [x0, y0] = pt(min, 54), [x1, y1] = pt(max, 54);
+  el.innerHTML = '<svg viewBox="0 0 140 148" role="img"><path class="arc" d="M' + x0 + ' ' + y0 + 'A54 54 0 1 1 ' + x1 + ' ' + y1 + '"/>'
+    + marks.map(m => { const a = pt(m, 47), b = pt(m, 61), t = pt(m, 35); return '<line class="tick" x1="' + a[0] + '" y1="' + a[1] + '" x2="' + b[0] + '" y2="' + b[1] + '"/><text class="num" x="' + t[0] + '" y="' + (+t[1] + 4) + '">' + m + '</text>'; }).join('')
+    + '<line class="needle n2" x1="70" y1="70" x2="116" y2="70" display="none"/><line class="needle n1" x1="70" y1="70" x2="116" y2="70"/><circle class="hub" cx="70" cy="70" r="5"/>'
+    + '<text class="val" x="70" y="112"></text><text class="lab" x="70" y="140">' + label + '</text></svg>';
+  const needle = el.querySelector('.n1'), second = el.querySelector('.n2'), val = el.querySelector('.val'), lab = el.querySelector('.lab');
+  const turn = (n, v) => n.setAttribute('transform', 'rotate(' + at(Math.max(min, Math.min(max, v == null ? min : v))).toFixed(1) + ' 70 70)');
+  return (v, v2, name) => { // v2: the right engine of a twin, drawn as a second needle
+    turn(needle, v); turn(second, v2);
+    second.setAttribute('display', v2 == null ? 'none' : 'inline');
+    const t = v == null ? '--' : show(v) + (v2 == null ? '' : ' ' + show(v2));
+    if (val.textContent !== t) val.textContent = t;
+    val.style.fontSize = v2 == null ? '' : '17px';
+    if (name && lab.textContent !== name) lab.textContent = name;
+  };
+}
+const dials = {
+  rpm: dial($('dRpm'), 'RPM %', 0, 110, [20, 40, 60, 80, 100], v => String(Math.round(v))),
+  ftit: dial($('dFtit'), 'FTIT °C ×100', 2, 12, [2, 4, 6, 8, 10, 12], v => String(Math.round(v * 100))),
+  oil: dial($('dOil'), 'OIL PSI', 0, 100, [20, 40, 60, 80, 100], v => String(Math.round(v))),
+};
+const STATUS = ['EPU RUN', 'HYDRAZN', 'EPU AIR', 'JFS RUN', 'AR RDY', 'AR/NWS', 'AR DISC', 'MASTER CAUTION', // lamps that are not cautions
+  'APU READY', 'SPD BRK', 'HOOK', 'NOSE GEAR', 'LEFT GEAR', 'RIGHT GEAR', 'HALF FLAPS', 'FULL FLAPS', 'FLAPS'];
+const clock = min => min == null || !(min < 6000) ? '-:--' : Math.floor(min / 60) + ':' + String(Math.floor(min % 60)).padStart(2, '0');
+// Fuel diagram: the jet seen from above with its tanks. DCS gives totals per fuel system, not per tank, so every tank
+// of a system is drawn at that system's level. Each entry: label, system, then a box [x, y, w, h] or wing corner points.
+const WING_R = [[176, 172], [270, 238], [270, 252], [176, 236]], WING_L = WING_R.map(p => [300 - p[0], p[1]]);
+const EXTS = [['CL', 'ext', [143, 246, 14, 38]], ['EXT', 'ext', [196, 150, 14, 62]], ['EXT', 'ext', [90, 150, 14, 62]]];
+const TANKS = {
+  f16: [['F-1', 'fr', [132, 60, 36, 44]], ['F-2', 'fr', [132, 108, 36, 50]], ['FWD', 'fr', [152, 162, 16, 30]], ['AFT', 'al', [132, 162, 16, 30]],
+    ['A-1', 'al', [132, 196, 36, 44]], ['R WING', 'fr', WING_R], ['L WING', 'al', WING_L], ...EXTS],
+  f18: [['TK 1', 'int', [132, 60, 36, 40]], ['TK 2', 'int', [132, 104, 36, 44]], ['TK 3', 'int', [132, 152, 36, 40]], ['TK 4', 'int', [132, 196, 36, 44]],
+    ['R WING', 'int', WING_R], ['L WING', 'int', WING_L], ...EXTS],
+  c130: [['1', 't1', [14, 126, 36, 20]], ['2', 't2', [76, 126, 52, 20]], ['3', 't3', [172, 126, 52, 20]], ['4', 't4', [250, 126, 36, 20]],
+    ['L', 'auxL', [136, 122, 13, 28]], ['R', 'auxR', [151, 122, 13, 28]], ['EXT', 'extL', [56, 152, 14, 52]], ['EXT', 'extR', [230, 152, 14, 52]]],
+};
+const JET = '<path class="hull" d="M150 6 L172 64 L172 150 L176 168 L282 240 L282 262 L176 252 L172 286 L196 318 L196 326 L160 320 L140 320 L104 326 L104 318 L128 286 L124 252 L18 262 L18 240 L124 168 L128 150 L128 64 Z"/>';
+const JET_FEED = '<path class="feed" d="M130 177 L130 296 L141 302 M170 177 L170 296 L159 302"/><circle class="eng" cx="150" cy="302" r="9"/><text class="tl" x="150" y="305">ENG</text>';
+const HULL = { f16: JET, f18: JET, // the C-130J: straight high wing, four engines on its leading edge
+  c130: '<path class="hull" d="M150 8 L164 30 L167 120 L292 124 L292 148 L167 152 L167 270 L205 288 L205 302 L158 300 L154 324 L146 324 L142 300 L95 302 L95 288 L133 270 L133 152 L8 148 L8 124 L133 120 L136 30 Z"/>' };
+const FEED = { f16: JET_FEED, f18: JET_FEED, c130: [32, 102, 198, 268].map(x => '<circle class="eng" cx="' + x + '" cy="114" r="7"/>').join('') };
+function drawTanks(kind) {
+  const el = $('tanks');
+  el.dataset.kind = kind;
+  el.setAttribute('viewBox', kind === 'c130' ? '0 56 300 176' : '0 0 300 332'); // the Hercules: zoomed in on the wing, where its tanks are
+  el.innerHTML = HULL[kind]
+    + TANKS[kind].map(([label, system, s], i) => {
+      const box = Array.isArray(s[0]), xs = box ? s.map(p => p[0]) : [s[0], s[0] + s[2]], ys = box ? s.map(p => p[1]) : [s[1], s[1] + s[3]];
+      const x = Math.min(...xs), y = Math.min(...ys), w = Math.max(...xs) - x, h = Math.max(...ys) - y, round = system.slice(0, 3) === 'ext' ? 7 : 2;
+      const shape = cls => box ? '<polygon class="' + cls + '" points="' + s.map(p => p.join(',')).join(' ') + '"/>'
+        : '<rect class="' + cls + '" x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="' + round + '"/>';
+      const cx = box ? xs.reduce((a, b) => a + b) / xs.length : x + w / 2, cy = box ? ys.reduce((a, b) => a + b) / ys.length : y + h / 2;
+      return '<clipPath id="tk' + i + '">' + shape('') + '</clipPath>' + shape('tank')
+        + '<rect class="lvl ' + system + '" data-system="' + system + '" data-y="' + y + '" data-h="' + h + '" x="' + x + '" y="' + (y + h) + '" width="' + w + '" height="0" clip-path="url(#tk' + i + ')"/>'
+        + shape('rim') + '<text class="tl" x="' + cx.toFixed(0) + '" y="' + (label !== 'EXT' ? cy + 3 : kind === 'c130' ? y + h + 10 : y - 4).toFixed(0) + '">' + label + '</text>';
+    }).join('')
+    + FEED[kind] + (QTY[kind] || []).map(q => '<text class="tq" data-q="' + q[0] + '" x="' + q[1] + '" y="' + q[2] + '"></text>').join('');
+}
+// C-130J: each tank's amount is written on the drawing, under its tank (aux tanks: either side of the nose)
+const QTY = { c130: [['t1', 32, 164], ['t2', 102, 164], ['t3', 198, 164], ['t4', 268, 164], ['auxL', 118, 106], ['auxR', 182, 106], ['extL', 63, 226], ['extR', 237, 226]] };
+function fillTanks(kind, level, qty) { // level: how full each system is, 0 to 1; qty: text to write beside each tank
+  if ($('tanks').dataset.kind !== kind) drawTanks(kind);
+  for (const q of $('tanks').querySelectorAll('.tq')) if (q.textContent !== (qty && qty[q.dataset.q] || '')) q.textContent = qty && qty[q.dataset.q] || '';
+  for (const r of $('tanks').querySelectorAll('.lvl')) {
+    const f = Math.max(0, Math.min(1, level[r.dataset.system] || 0)), y = +r.dataset.y, h = +r.dataset.h;
+    r.setAttribute('y', (y + h * (1 - f)).toFixed(1)); r.setAttribute('height', (h * f).toFixed(1));
+  }
+}
+function cockpit(s) { // the cockpit panels at the top of the Systems page: F-16 or F/A-18
+  const f = s && s.f16, h = s && s.f18, c = s && s.c130, jet = f || h || c;
+  $('pit').hidden = !jet;
+  if (!jet) return;
+  $('pit').dataset.jet = h ? 'f18' : c ? 'c130' : 'f16';
+  const lit = jet.lit || [], on = name => lit.includes(name), n0 = v => v == null ? '--' : Math.round(v).toLocaleString('en-US');
+  const level = (id, lb, full) => { const y = Math.max(0, Math.min(1, (lb || 0) / full)) * 150; $(id).setAttribute('y', (190 - y).toFixed(1)); $(id).setAttribute('height', y.toFixed(1)); };
+  const hyd = (id, bar, v, full) => {
+    setText(id, v == null ? '--' : (v / 1000).toFixed(2)); $(id).className = v != null && v < 2000 ? 'warn' : '';
+    $(bar).style.height = Math.max(0, Math.min(100, (v || 0) / full * 100)) + '%';
+  };
+  setText('engTitle', c ? 'APU · Bleed air' : 'Engine'); setText('ffLab', c ? 'DC BUS' : 'FF');
+  setText('hydTitle', c ? 'Hyd · Pressure' : h ? 'Hyd · Brake' : 'Hyd · EPU'); setText('hALab', c ? 'AUX HYD' : h ? 'HYD 1' : 'SYS A'); setText('hBLab', h ? 'HYD 2' : 'SYS B');
+  setText('epuFuelLab', c ? 'FUEL PRESS' : h ? 'BRAKE PSI' : 'EPU FUEL'); setText('epuRunLab', c ? 'DIFF PRESS' : h ? 'APU' : 'EPU');
+  setText('cabin', jet.cabin == null ? '--' : (Math.round(jet.cabin * 10) * 100).toLocaleString('en-US') + ' FT');
+  if (c) cockpit130(c, n0, hyd, s); else if (h) cockpit18(h, on, n0, level, hyd); else cockpit16(f, on, n0, level, hyd);
+  setText('cGear', (travel(s.gear, 'UP', 'DOWN') || '--').toUpperCase());
+  setText('cBrake', s.brake == null ? '--' : Math.round(s.brake * 100) + ' %');
+  setText('cFlaps', (travel(s.flaps, 'UP', 'FULL') || '--').toUpperCase());
+  const cautions = lit.filter(l => !STATUS.includes(l));
+  setText('cCaution', (on('MASTER CAUTION') ? 'MASTER CAUTION' + (cautions.length ? ' · ' : '') : '') + (cautions.join(' · ') || (on('MASTER CAUTION') ? '' : 'NONE')));
+  $('cCaution').className = lit.some(l => !STATUS.includes(l) || l === 'MASTER CAUTION') ? 'warn' : '';
+}
+function cockpit130(c, n0, hyd, s) { // C-130J: the overhead panel's number windows
+  const t = c.tanks || [], aux = c.aux || [], ext = c.ext || [], two = (a, b) => n0(a) + ' / ' + n0(b);
+  dials.rpm(c.apuN, null, 'APU NG %'); dials.ftit(c.apuEgt == null ? null : c.apuEgt / 100, null, 'APU EGT °C ×100'); dials.oil(c.bleed, null, 'BLEED PSI');
+  setText('ff', c.dcv == null ? '-- V' : c.dcv.toFixed(1) + ' V');
+  setText('fTot', n0(c.tot)); setText('fT12', two(t[0], t[1])); setText('fT34', two(t[2], t[3])); setText('fAux', two(aux[0], aux[1])); setText('fExtLR', ext[0] == null && ext[1] == null ? 'NONE' : two(ext[0], ext[1]));
+  fillTanks('c130', { t1: (t[0] || 0) / 8310, t2: (t[1] || 0) / 7660, t3: (t[2] || 0) / 7660, t4: (t[3] || 0) / 8310, auxL: (aux[0] || 0) / 5810, auxR: (aux[1] || 0) / 5810, extL: (ext[0] || 0) / 8900, extR: (ext[1] || 0) / 8900 },
+    { t1: n0(t[0]), t2: n0(t[1]), t3: n0(t[2]), t4: n0(t[3]), auxL: 'AUX ' + n0(aux[0]), auxR: 'AUX ' + n0(aux[1]), extL: ext[0] == null ? 'NONE' : n0(ext[0]), extR: ext[1] == null ? 'NONE' : n0(ext[1]) });
+  const rpm = s.rpm || [];
+  setText('engRpm', rpm[0] == null ? '--' : Math.round(rpm[0]) + (rpm[1] != null && Math.round(rpm[1]) !== Math.round(rpm[0]) ? ' / ' + Math.round(rpm[1]) : '') + ' %');
+  hyd('hA', 'hABar', c.hyd, 4000); setText('hATop', '4'); setText('hAMid', '2');
+  setText('epuFuel', c.fpress == null ? '--' : Math.round(c.fpress) + ' PSI'); setText('epuRun', c.diff == null ? '--' : c.diff.toFixed(1) + ' PSI'); $('epuRun').className = '';
+  setText('cabin', c.cabin == null ? '--' : Math.round(c.cabin).toLocaleString('en-US') + ' FT');
+}
+function cockpit18(h, on, n0, level, hyd) { // twin engines: two needles per dial, left white and right cyan
+  const p = k => h[k] || [null, null], cent = v => v == null ? null : v / 100;
+  dials.rpm(p('rpm')[0], p('rpm')[1], 'RPM % L · R'); dials.ftit(cent(p('temp')[0]), cent(p('temp')[1]), 'EGT °C ×100 L · R'); dials.oil(p('oilpress')[0], p('oilpress')[1], 'OIL PSI L · R');
+  const flow = p('ff')[0] == null ? null : p('ff')[0] + (p('ff')[1] || 0);
+  setText('ff', n0(p('ff')[0]) + ' / ' + n0(p('ff')[1]) + ' PPH');
+  const ext = h.tot != null && h.int != null ? Math.max(0, h.tot - h.int) : null;
+  setText('fTot', n0(h.tot)); setText('fInt', n0(h.int)); setText('fExt', ext == null ? '--' : ext < 150 ? 'NONE' : n0(ext));
+  setText('fEnd', clock(h.tot != null && flow > 100 ? h.tot / flow * 60 : null));
+  setText('fBingo', n0(h.bingo));
+  const low = on('FUEL LO') || (h.tot != null && h.bingo != null && h.tot < h.bingo);
+  setText('fLo', on('FUEL LO') ? 'FUEL LO' : low ? 'BINGO' : 'OFF'); $('fLo').className = low ? 'warn' : 'off';
+  fillTanks('f18', { int: (h.int || 0) / 10860, ext: ext >= 150 ? ext / 6700 : 0 });
+  hyd('hA', 'hABar', h.hyd1, 5000); hyd('hB', 'hBBar', h.hyd2, 5000);
+  for (const id of ['hATop', 'hBTop']) setText(id, '5');
+  for (const id of ['hAMid', 'hBMid']) setText(id, '2.5');
+  setText('epuFuel', n0(h.brk)); setText('epuRun', on('APU READY') ? 'READY' : 'OFF'); $('epuRun').className = on('APU READY') ? '' : 'off';
+}
+function cockpit16(f, on, n0, level, hyd) {
+  dials.rpm(f.rpm, null, 'RPM %'); dials.ftit(f.ftit == null ? null : f.ftit / 100, null, 'FTIT °C ×100'); dials.oil(f.oil, null, 'OIL PSI');
+  $('nozBar').style.width = Math.max(0, Math.min(100, f.noz || 0)) + '%';
+  setText('noz', f.noz == null ? '--' : Math.round(f.noz) + ' %');
+  setText('ff', n0(f.ff) + ' PPH');
+  const ext = f.tot != null && f.al != null && f.fr != null ? Math.max(0, f.tot - f.al - f.fr) : null;
+  setText('fTot', n0(f.tot)); setText('fFr', n0(f.fr)); setText('fAl', n0(f.al));
+  setText('fInt', f.al == null || f.fr == null ? '--' : n0(f.al + f.fr));
+  setText('fExt', ext == null ? '--' : ext < 150 ? 'NONE' : n0(ext));
+  setText('fEnd', clock(f.tot != null && f.ff > 100 ? f.tot / f.ff * 60 : null));
+  for (const [id, name] of [['fFwdLow', 'FWD FUEL LOW'], ['fAftLow', 'AFT FUEL LOW']]) { setText(id, on(name) ? 'ON' : 'OFF'); $(id).className = on(name) ? 'warn' : 'off'; }
+  const ar = on('AR DISC') ? 'DISC' : on('AR/NWS') ? 'AR/NWS' : on('AR RDY') ? 'READY' : 'CLOSED';
+  setText('fAr', ar); $('fAr').className = ar === 'CLOSED' ? 'off' : '';
+  fillTanks('f16', { fr: (f.fr || 0) / 3250, al: (f.al || 0) / 2810, ext: ext >= 150 ? ext / 5200 : 0 });
+  hyd('hA', 'hABar', f.hyda, 4000); hyd('hB', 'hBBar', f.hydb, 4000);
+  for (const id of ['hATop', 'hBTop']) setText(id, '4');
+  for (const id of ['hAMid', 'hBMid']) setText(id, '2');
+  setText('epuFuel', f.epu == null ? '--' : Math.round(f.epu) + ' %');
+  setText('epuRun', on('EPU RUN') ? 'RUN' : 'OFF'); $('epuRun').className = on('EPU RUN') ? 'warn' : 'off';
+}
+const travel = (v, at0, at1) => v == null ? null : v < 0.03 ? at0 : v > 0.97 ? at1 : Math.round(v * 100) + '%';
+const twin = (p, unit, digits) => { // one value for a single engine, two for a twin
+  if (!p || p[0] == null) return null;
+  const f = v => digits ? v.toFixed(digits) : String(Math.round(v));
+  return (p[1] != null && p[1] > 1 ? f(p[0]) + ' / ' + f(p[1]) : f(p[0])) + unit;
+};
+const words = s => s.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase());
+const SYSTEMS = [
+  ['Warnings', s => s.warn.map(w => [words(w), 'On', true])],
+  ['Configuration', s => [
+    ['Gear', travel(s.gear, 'Up', 'Down')], ['Flaps', travel(s.flaps, 'Up', 'Full')],
+    ['Speedbrake', travel(s.brake, 'In', 'Out')], ['Hook', travel(s.hook, 'Up', 'Down')],
+    ['Canopy', travel(s.canopy, 'Closed', 'Open')],
+  ]],
+  ['Engine and fuel', s => [
+    ['RPM', twin(s.rpm, '%', 0)], ['Temperature', twin(s.temp, ' °C', 0)],
+    ['Fuel flow', own && own.flow > 0.02 ? (Math.round(own.flow * 2.20462 * 3600 / 100) * 100).toLocaleString('en-US') + ' lb/h' : null],
+    ['Fuel', $('fuelBox').hidden ? null : $('fuel').textContent],
+    ['Fuel lasts', $('fuelTimeBox').hidden ? null : $('fuelTime').textContent],
+  ]],
+];
+
+// ---- FLT tab: attitude ball and compass, drawn once and then only turned.
+const PITCH_PX = 2.6; // pixels per degree on the ball
+$('adiPitch').innerHTML = '<rect class="sky" x="-400" y="-700" width="800" height="700"/><rect class="gnd" x="-400" y="0" width="800" height="700"/><line class="hz" x1="-400" y1="0" x2="400" y2="0"/>'
+  + [...Array(35).keys()].map(i => (i - 17) * 5).filter(d => d).map(d => {
+    const y = (-d * PITCH_PX).toFixed(1), w = d % 10 ? 10 : 24;
+    return '<line class="rung" x1="' + -w + '" y1="' + y + '" x2="' + w + '" y2="' + y + '"/>'
+      + (d % 10 ? '' : '<text class="rungN" x="' + (-w - 5) + '" y="' + (+y + 3.5) + '" text-anchor="end">' + Math.abs(d) + '</text><text class="rungN" x="' + (w + 5) + '" y="' + (+y + 3.5) + '">' + Math.abs(d) + '</text>');
+  }).join('');
+$('adiScale').innerHTML = [-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60].map(a => '<line class="tick" x1="0" y1="-92" x2="0" y2="' + (a % 30 ? -85 : -80) + '" transform="rotate(' + a + ')"/>').join('');
+$('hsiRose').innerHTML = [...Array(72).keys()].map(i => {
+  const a = i * 5, long = a % 10 === 0;
+  return '<line class="tick" x1="0" y1="-92" x2="0" y2="' + (long ? -82 : -87) + '" transform="rotate(' + a + ')"/>'
+    + (a % 30 ? '' : '<text class="roseN" x="0" y="-68" transform="rotate(' + a + ')">' + ({ 0: 'N', 90: 'E', 180: 'S', 270: 'W' }[a] || a / 10) + '</text>');
+}).join('');
+function flight(s) {
+  const pitch = s.pitch == null ? 0 : s.pitch / RAD, bank = s.bank == null ? 0 : s.bank / RAD;
+  $('adiRoll').setAttribute('transform', 'rotate(' + (-bank).toFixed(1) + ')');
+  $('adiPitch').setAttribute('transform', 'translate(0 ' + (pitch * PITCH_PX).toFixed(1) + ')');
+  $('adiOff').setAttribute('visibility', s.pitch == null ? 'visible' : 'hidden');
+  const o = own || {}, hd = own ? (own.mag != null ? own.mag : own.hdg + (own.grid || 0)) / RAD : 0;
+  $('hsiRose').setAttribute('transform', 'rotate(' + (-hd).toFixed(1) + ')');
+  setText('hsiHdg', own ? deg3(hd).replace('°', '') : '---');
+  const wp = !own || route.next == null ? null : route.list.find(w => w.n === route.next), r = wp && rangeBearing(own, wp);
+  $('hsiWp').setAttribute('visibility', r ? 'visible' : 'hidden');
+  if (r) $('hsiWp').setAttribute('transform', 'rotate(' + (compass(r.brg) - hd).toFixed(1) + ')');
+  const windy = s.ws != null && s.wd != null && s.ws >= 0.5;
+  $('hsiWind').setAttribute('visibility', windy ? 'visible' : 'hidden');
+  if (windy) $('hsiWind').setAttribute('transform', 'rotate(' + (compass(s.wd / RAD) - hd).toFixed(1) + ')');
+  const dash = '--', n0 = v => Math.round(v).toLocaleString('en-US');
+  setText('pIas', o.ias == null ? dash : String(Math.round(o.ias * 1.943844)));
+  setText('pMach', s.mach == null ? dash : s.mach.toFixed(2));
+  setText('pG', s.g == null ? dash : s.g.toFixed(1));
+  setText('pMaxG', maxG == null ? dash : maxG.toFixed(1));
+  setText('pAoa', s.aoa == null ? dash : (s.aoa / RAD).toFixed(1) + '°');
+  setText('pAlt', o.alt == null ? dash : n0(Math.round(o.alt * 3.28084 / 10) * 10));
+  setText('pRalt', s.ralt == null ? dash : n0(Math.round(s.ralt * 3.28084 / 10) * 10));
+  setText('pVvi', s.vv == null ? dash : (s.vv > 0.25 ? '+' : '') + n0(Math.round(s.vv * 196.85 / 100) * 100));
+  setText('pTas', o.tas == null ? dash : String(Math.round(o.tas * 1.943844)));
+  setText('nStpt', wp ? String(wp.n) : dash);
+  setText('nBrg', r ? deg3(compass(r.brg)) + ' / ' + miles(r.nm) + ' NM' : dash);
+  setText('nEte', r ? (minutes(r.nm).replace(', ', '').toUpperCase() || dash) : dash);
+  setText('nBull', marks.bull && own ? fromBull(own) : dash);
+  setText('nWind', s.ws == null || s.wd == null ? dash : !windy ? 'CALM' : deg3(compass(s.wd / RAD)) + ' / ' + Math.round(s.ws * 1.943844) + ' KT');
+}
+
+// ---- SMS tab: what hangs on each station, and what is left to shoot or drop.
+// The jet seen from the front, above the station row: single tail and one intake, or the Hornet's twin tails and intakes.
+// The wingtips sit over the first and last of nine equal columns, so each pylon line lands on its station box below.
+const PYLON_X = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => (i - 0.5) * 600 / 9);
+const FRONT_WINGS = '<path class="pylon" d="' + PYLON_X.map((x, k) => 'M' + x.toFixed(1) + ' ' + (k === 4 ? 128 : (110 - Math.abs(x - 300) / 60).toFixed(1)) + ' V150').join(' ') + '"/>'
+  + '<path class="jet" d="M276 92 L33 104 L33 110 L276 106 Z M324 92 L567 104 L567 110 L324 106 Z"/>'
+  + '<path class="jet" d="M278 112 L196 126 L196 130 L278 120 Z M322 112 L404 126 L404 130 L322 120 Z"/><circle class="jet" cx="33" cy="107" r="5"/><circle class="jet" cx="567" cy="107" r="5"/>';
+const FRONT = {
+  f16: '<path class="jet" d="M296 70 L299 8 L301 8 L304 70 Z"/>' + FRONT_WINGS
+    + '<ellipse class="jet" cx="300" cy="98" rx="27" ry="30"/><ellipse class="jet" cx="300" cy="124" rx="21" ry="11"/><ellipse class="jet" cx="300" cy="72" rx="14" ry="15"/>',
+  c130: '<path class="jet" d="M297 62 L299 6 L301 6 L303 62 Z M40 60 L560 60 L560 68 L40 68 Z M210 30 L390 30 L390 34 L210 34 Z"/><ellipse class="jet" cx="300" cy="96" rx="34" ry="38"/>'
+    + [110, 200, 400, 490].map(x => '<circle class="jet" cx="' + x + '" cy="72" r="13"/><path class="jet" d="M' + (x - 34) + ' 72 H' + (x + 34) + '"/>').join(''),
+  f18: '<path class="jet" d="M284 76 L258 12 L263 12 L292 76 Z M316 76 L342 12 L337 12 L308 76 Z"/>' + FRONT_WINGS
+    + '<ellipse class="jet" cx="300" cy="98" rx="25" ry="28"/><ellipse class="jet" cx="270" cy="112" rx="13" ry="10"/><ellipse class="jet" cx="330" cy="112" rx="13" ry="10"/><ellipse class="jet" cx="300" cy="74" rx="13" ry="14"/>',
+};
+function loadout(s, live) {
+  const front = s.f18 ? 'f18' : s.c130 ? 'c130' : 'f16';
+  if ($('jetFront').dataset.kind !== front) { $('jetFront').dataset.kind = front; $('jetFront').innerHTML = FRONT[front]; }
+  const st = s.stores && s.stores.st || [], now = s.stores ? s.stores.now : 0;
+  const key = st.map(x => x.i + ':' + (x.n || '') + ':' + x.c).join('|') + '/' + now;
+  if ($('stations').dataset.key !== key) {
+    $('stations').dataset.key = key;
+    // F-16 and F/A-18: nine pylons, 1 on the left wingtip to 9 on the right, each box under its own pylon. Anything
+    // numbered above 9 (pods) goes on a second row beside the centreline. Other aircraft: evenly spaced, in order.
+    const nine = !!(s.f16 || s.f18), have = {};
+    for (const x of st) have[x.i] = true;
+    const all = nine ? st.concat([1, 2, 3, 4, 5, 6, 7, 8, 9].filter(i => !have[i]).map(i => ({ i: i, n: null, c: 0 }))) : st;
+    let extra = 0;
+    $('stations').style.gridTemplateColumns = 'repeat(' + (nine ? 9 : Math.max(1, st.length)) + ', minmax(0, 1fr))';
+    $('jetFront').classList.toggle('pylons', nine);
+    $('stations').replaceChildren(...all.map(x => {
+      const box = document.createElement('div'), no = document.createElement('span'), pylon = document.createElement('i'), name = document.createElement('b'), count = document.createElement('em');
+      box.className = 'stn' + (x.n ? '' : ' empty') + (x.i === now && x.n ? ' sel' : '');
+      no.textContent = x.i; name.textContent = x.n || '—'; count.textContent = x.n ? '× ' + x.c : '';
+      box.append(no, pylon, name, count);
+      if (nine && x.i >= 1 && x.i <= 9) { box.style.gridColumn = x.i; box.style.gridRow = 1; }
+      else if (nine) { box.classList.add('extra'); box.style.gridColumn = [4, 6, 3, 7, 2, 8, 1, 9, 5][extra++ % 9]; box.style.gridRow = 2; }
+      return box;
+    }));
+    $('loadList').replaceChildren(...(s.stores ? s.stores.list : []).map(w => {
+      const row = document.createElement('div'), dt = document.createElement('dt'), dd = document.createElement('dd');
+      dt.textContent = w.n; dd.textContent = '× ' + w.c; row.append(dt, dd);
+      return row;
+    }));
+  }
+  setText('noStores', st.length ? '' : !live ? 'NO DATA' : s.stores ? 'NO STATIONS REPORTED' : 'THIS AIRCRAFT DOES NOT SHARE ITS STORES');
+  $('noStores').hidden = st.length > 0;
+  setText('xChaff', s.chaff == null ? '--' : String(s.chaff)); setText('xFlare', s.flare == null ? '--' : String(s.flare));
+  setText('xGun', !s.stores || s.stores.gun == null ? '--' : String(s.stores.gun));
+}
+let tab = innerHeight > innerWidth ? 'sys' : 'all'; // held upright, start on the big systems page; ALL shows every panel on one page; the others show one group larger
+function showTab(name) {
+  tab = name;
+  for (const id of ['pageSys', 'pageFlt', 'pageSms']) $(id).hidden = tab !== 'all' && id.slice(4).toLowerCase() !== tab;
+  $('sysPages').classList.toggle('all', tab === 'all');
+  dirty = true;
+}
+showTab(tab);
+for (const b of document.querySelectorAll('#tabs button')) b.addEventListener('click', () => { $('sys').hidden = false; $('book').hidden = true; showTab(b.dataset.tab); });
+const BLANK = { f16: { lit: [] }, warn: [], stores: { gun: null, now: 0, list: [], st: [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => ({ i, n: null, c: 0 })) } }; // what the pages show with no flight: the F-16 layout, all dashes
+const BLANKS = [['F-16', BLANK], ['F/A-18', Object.assign({}, BLANK, { f16: null, f18: { lit: [] } })], ['C-130J', Object.assign({}, BLANK, { f16: null, c130: {} })]];
+let blankNo = 0; // which empty layout shows while there is no flight
+$('tpl').addEventListener('click', () => { blankNo = (blankNo + 1) % BLANKS.length; dirty = true; });
+function systems() {
+  if ($('sys').hidden) return;
+  const live = sys && own && Date.now() - sysAt < 3000;
+  // With no flight the pages still show, empty, so they can be looked at any time.
+  setText('sysTitle', live ? 'Systems: ' + own.name : !linkUp ? 'No data · not connected to your PC' : own ? 'No data · systems not shared' : 'No data · waiting for a DCS flight');
+  $('sysNone').hidden = true;
+  // In a flight the jet is recognised by itself. With no flight, a key picks which jet's empty layout to look at.
+  $('tpl').hidden = !!live; setText('tpl', 'SHOW ' + BLANKS[(blankNo + 1) % BLANKS.length][0]);
+  if (!live) setText('sysTitle', $('sysTitle').textContent + ' · ' + BLANKS[blankNo][0] + ' layout');
+  const s = live ? sys : BLANKS[blankNo][1];
+  if (tab === 'flt' || tab === 'all') flight(s);
+  if (tab === 'sms' || tab === 'all') loadout(s, live);
+  if (tab === 'flt' || tab === 'sms') return;
+  cockpit(s);
+  $('sysPages').classList.toggle('nopit', !(s.f16 || s.f18 || s.c130));
+  const own16 = !!(s.f16 || s.f18); // the cockpit panels already cover these two groups
+  const groups = SYSTEMS.filter(g => !(own16 || s.c130) || (g[0] !== 'Configuration' && g[0] !== 'Engine and fuel'))
+    .map(([title, rows]) => [title, rows(s).filter(r => r[1] != null)]).filter(g => g[1].length);
+  const key = groups.map(g => g[0] + ':' + g[1].map(r => r[0]).join('|')).join(';');
+  if ($('sysGroups').dataset.key !== key) { // rebuild only when the set of tiles changes
+    $('sysGroups').dataset.key = key;
+    $('sysGroups').replaceChildren(...groups.map(([title, rows]) => {
+      const box = document.createElement('section'), h = document.createElement('h2'), dl = document.createElement('dl');
+      h.textContent = title; dl.className = 'tiles';
+      for (const r of rows) {
+        const tile = document.createElement('div'), dt = document.createElement('dt'), dd = document.createElement('dd');
+        if (r[2]) tile.className = 'alert';
+        dt.textContent = r[0]; tile.append(dt, dd); dl.append(tile);
+      }
+      box.append(h, dl);
+      return box;
+    }));
+  }
+  const cells = $('sysGroups').querySelectorAll('dd');
+  groups.flatMap(g => g[1]).forEach((r, i) => { if (cells[i].textContent !== r[1]) cells[i].textContent = r[1]; });
+}
+$('sysShut').addEventListener('click', () => { $('sys').hidden = true; $('book').hidden = true; dirty = true; }); // the MAP key
+// Which page is up decides which top key is lit and whether the map keys keep their labels.
+function syncPages() {
+  const sysUp = !$('sys').hidden, page = sysUp || !$('book').hidden;
+  document.body.classList.toggle('page', page);
+  const lit = (b, on) => { if (b.getAttribute('aria-pressed') !== String(on)) b.setAttribute('aria-pressed', String(on)); };
+  lit($('sysShut'), !page);
+  for (const b of document.querySelectorAll('#tabs button')) lit(b, sysUp && b.dataset.tab === tab);
+}
+
+function panels() {
+  const fresh = Date.now() - lastData < 3000;
+  const flying = fresh && own;
+  let msg = '';
+  if (!linkUp) msg = 'Not connected to your PC. Is DCS Live Map open?';
+  else if (!fresh) msg = shown ? 'DCS is paused or the mission ended' : 'Connected. Waiting for a DCS mission';
+  else if (!own) msg = blocked ? "This server doesn't share your position" : 'Get into a cockpit to see your position';
+  setText('status', msg); $('status').hidden = !msg;
+  $('readouts').hidden = !own;
+  if (own) {
+    setText('hdg', deg3((own.mag != null ? own.mag : own.hdg) / RAD));
+    setText('alt', feet(own.alt)); setText('agl', feet(own.agl)); setText('ias', knots(own.ias)); setText('tas', knots(own.tas));
+    $('bullBox').hidden = !marks.bull;
+    if (marks.bull) setText('bull', fromBull(own));
+    const wp = route.next == null ? null : route.list.find(w => w.n === route.next);
+    $('wpBox').hidden = !wp;
+    if (wp) {
+      const r = rangeBearing(own, wp);
+      setText('wpName', 'Waypoint ' + wp.n);
+      setText('wp', deg3(compass(r.brg)) + ' / ' + miles(r.nm) + ' nm' + minutes(r.nm));
+    }
+    // DCS documents fuel in kg; some aircraft report a share of a full tank instead (1 = full).
+    // The F-16 does the latter, so its fuel is read from the cockpit totalizer instead.
+    const pit = pitNow(), gauge = pit && pit.tot != null;
+    const inside = own.fuel, outside = own.fuelx || 0, isKg = inside != null && inside + outside > 30;
+    $('fuelBox').hidden = inside == null && !gauge;
+    if (gauge) setText('fuel', pounds(pit.tot));
+    else if (inside != null) setText('fuel', isKg ? pounds((inside + outside) * 2.20462)
+      : Math.round(inside * 100) + '%' + (outside > 0.005 ? ' + ' + Math.round(outside * 100) + '% ext' : ''));
+    const kgs = own.flow > 0.02 ? own.flow : null; // minutes at this burn
+    const left = gauge ? (pit.ff > 100 ? pit.tot / pit.ff * 60 : kgs ? pit.tot / 2.20462 / kgs / 60 : null) : isKg && kgs ? (inside + outside) / kgs / 60 : null;
+    $('fuelTimeBox').hidden = left == null || left > 600;
+    if (left != null) setText('fuelTime', left < 60 ? Math.round(left) + ' min' : Math.floor(left / 60) + ' h ' + String(Math.round(left % 60)).padStart(2, '0'));
+  }
+  let age = '';
+  if (show.zones && marks.asof) {
+    const d = new Date(marks.asof), today = d.toDateString() === new Date().toDateString();
+    age = 'Zones as of ' + (today ? '' : d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ', ') + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  } else if (show.zones && marks.name && !marks.list.length) age = 'No zones saved for this server yet';
+  setText('zoneAge', age); $('zoneAge').hidden = !age;
+  const noUnits = !!(flying && own.objects === false);
+  for (const id of ['friends', 'foes']) $(id).disabled = noUnits;
+  setText('friends', noUnits ? 'NO UNITS' : 'FRND');
+  $('foes').hidden = $('shots').hidden = noUnits;
+  for (const id of ['follow', 'headup', 'zones', 'sams', 'night', 'trail', 'route', 'friends', 'foes', 'shots', 'compass']) $(id).setAttribute('aria-pressed', String(show[id] && !(noUnits && id === 'friends')));
+  $('layer').setAttribute('aria-pressed', String(show.map));
+  setText('dim', 'DIM ' + show.dim + '%'); $('dim').disabled = !show.map;
+  setText('layer', !show.map ? 'MAP OFF' : show.satellite ? 'MAP SAT' : 'MAP STR');
+  setText('credit', show.map ? LAYERS[show.satellite ? 'satellite' : 'street'].credit : '');
+  $('credit').hidden = !show.map;
+  document.body.classList.toggle('night', show.night);
+  $('measure').hidden = !target;
+  $('nearest').hidden = !nearestBase();
+  if (target) {
+    const z = target.zone, f = target.field || (z && z.field), ring = target.ring;
+    card(f || null);
+    const added = addedAt(target);
+    $('dropSam').hidden = !added; $('addSam').hidden = !!(ring || added);
+    setText('zoneName', z ? z.name + (f && !z.name.toLowerCase().includes(f.n.toLowerCase().split(/[ -]/)[0]) ? ' (' + f.n + ')' : '') : f ? f.n : ring ? ring.type + ' range ' + miles(ring.km / 1.852) + ' nm' : '');
+    const whose = !z ? '' : !z.side ? 'Neutral or unknown' : own && own.side ? (z.side === own.side ? 'Friendly' : 'Enemy') : z.side === BLUE ? 'Blue' : 'Red';
+    setText('zoneSide', z ? whose + (z.runway ? ', airfield' : '') : f ? 'Airfield, side not known' : ring && ring.mine ? 'Ring you added' : '');
+    $('zoneSide').className = whose === 'Friendly' ? 'friend' : whose === 'Enemy' ? 'foe' : '';
+    setText('zoneInfo', z ? z.info : '');
+    setText('mgrs', mgrs(target.lat, target.lon));
+    setText('dms', dms(target.lat, 'N', 'S', 2) + '  ' + dms(target.lon, 'E', 'W', 3));
+    setText('point', dm(target.lat, 'N', 'S', 2) + '  ' + dm(target.lon, 'E', 'W', 3));
+    if (shown && own) {
+      const r = rangeBearing(shown, target);
+      setText('range', deg3(compass(r.brg)) + (own.mag != null ? ' magnetic' : ' true') + ', ' + miles(r.nm) + ' nm' + minutes(r.nm));
+    } else setText('range', 'Selected point');
+    setText('fromBull', marks.bull && own ? 'Bullseye ' + fromBull(target) : '');
+  }
+  systems();
+}
+
+// ---- Messages from the PC
+let blocked = false;
+function receive(m) {
+  if (m.t === 'ping') return;
+  if (m.t === 'marks') { loadMarks(m.rev); return; }
+  if (m.t === 'stop') { sys = null; maxG = null; shots.clear(); lastData = 0; own = shown = null; units = []; trail = []; route = { next: null, list: [] }; dirty = true; return; }
+  lastData = Date.now();
+  if (m.t === 'own') {
+    blocked = !m.ok && m.allowed === false;
+    own = m.ok && m.lat != null && m.lon != null ? m : null;
+    if (!own) { shown = null; units = []; route = { next: null, list: [] }; }
+    else if (!shown || Math.abs(shown.lat - own.lat) + Math.abs(shown.lon - own.lon) > 0.05) shown = { lat: own.lat, lon: own.lon };
+    if (own) {
+      const last = trail[trail.length - 1], nm = last ? rangeBearing(last, own).nm : 1;
+      if (nm > 0.15) trail.push({ lat: own.lat, lon: own.lon, gap: nm > 5 }); // a big jump is a new aircraft
+      if (trail.length > 3000) trail.shift();
+    }
+  } else if (m.t === 'units') {
+    if (m.seq !== pending.seq) pending = { seq: m.seq, got: 0, list: [] };
+    pending.got++; pending.list.push(...m.list);
+    if (pending.got === m.parts) { units = pending.list.filter(u => u.lat != null && u.lon != null); unitsAt = Date.now(); }
+  } else if (m.t === 'sys') {
+    sys = { ...m, warn: m.warn || [] }; sysAt = Date.now();
+    if (m.g != null && (maxG == null || m.g > maxG)) maxG = m.g;
+  } else if (m.t === 'shots') readShots(m.list);
+  else if (m.t === 'route') route = { next: m.next, list: m.list.filter(w => w.lat != null && w.lon != null) };
+  dirty = true;
+}
+
+let code = decodeURIComponent(location.hash.slice(1)).trim(), source = null, retry = 0, attempt = 0;
+async function connect() {
+  clearTimeout(retry);
+  const mine = ++attempt; // if another try starts meanwhile, this one gives up, so there is only ever one connection
+  if (source) { source.close(); source = null; }
+  if (!code) { $('pair').hidden = false; return; }
+  const again = () => { linkUp = false; dirty = true; retry = setTimeout(connect, 2000); };
+  let r;
+  try { r = await fetch('/pair', { method: 'POST', body: code }); } catch (e) { r = null; }
+  if (mine !== attempt) return;
+  if (!r) return again();
+  if (r.status === 403 || r.status === 400 || r.status === 429) {
+    $('pairError').textContent = r.status === 429 ? 'Too many wrong codes. Wait a minute, then try again.' : "That code didn't match. Check the window on your PC.";
+    $('pair').hidden = false; linkUp = false; code = '';
+    return;
+  }
+  if (!r.ok) return again();
+  $('pair').hidden = true; $('pairError').textContent = '';
+  history.replaceState(null, '', '#' + code); // keeps the pairing when added to the Home Screen
+  source = new EventSource('/events');
+  source.onopen = () => { linkUp = true; dirty = true; };
+  source.onmessage = e => { linkUp = true; try { receive(JSON.parse(e.data)); } catch (err) { console.error(err); } };
+  const mySource = source;
+  source.onerror = () => { mySource.close(); if (source === mySource) { source = null; again(); } };
+}
+$('pairForm').addEventListener('submit', e => { e.preventDefault(); code = $('code').value.trim().toUpperCase(); connect(); });
+
+// ---- Touch, mouse and buttons
+const fingers = new Map();
+let start = null;
+function zoomAt(x, y, z) {
+  const before = unscreen(x, y);
+  view.zoom = clamp(z, 3, 17);
+  const q = screen(before);
+  const c = unscreen(W / 2 + q.x - x, H / 2 + q.y - y);
+  view.lat = c.lat; view.lon = c.lon; dirty = true;
+}
+function pan(dx, dy) { const c = unscreen(W / 2 - dx, H / 2 - dy); view.lat = clamp(c.lat, -84, 84); view.lon = c.lon; dirty = true; }
+canvas.addEventListener('pointerdown', e => {
+  canvas.setPointerCapture(e.pointerId);
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  start = fingers.size === 1 ? { x: e.clientX, y: e.clientY, moved: false } : null;
+});
+canvas.addEventListener('pointermove', e => {
+  const f = fingers.get(e.pointerId);
+  if (!f) return;
+  if (fingers.size === 1) {
+    if (start && !start.moved && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 8) return;
+    if (start) start.moved = true;
+    show.follow = false;
+    pan(e.clientX - f.x, e.clientY - f.y);
+  } else if (fingers.size === 2) {
+    const o = [...fingers.entries()].find(([id]) => id !== e.pointerId)[1];
+    const was = Math.hypot(f.x - o.x, f.y - o.y), now = Math.hypot(e.clientX - o.x, e.clientY - o.y);
+    const mid = show.follow ? { x: W / 2, y: H / 2 } : { x: (e.clientX + o.x) / 2, y: (e.clientY + o.y) / 2 };
+    if (!show.follow) pan((e.clientX - f.x) / 2, (e.clientY - f.y) / 2);
+    if (was > 10 && now > 10) zoomAt(mid.x, mid.y, view.zoom + Math.log2(now / was));
+  }
+  f.x = e.clientX; f.y = e.clientY;
+});
+// A tap on a zone or its name picks the zone, anywhere else picks the exact point.
+function pick(x, y) {
+  if (show.zones) {
+    const named = labelBoxes.find(b => x > b.box[0] - 6 && x < b.box[2] + 6 && y > b.box[1] - 6 && y < b.box[3] + 6);
+    let best = named && named.zone, near = 24;
+    if (!best && view.zoom >= 7) for (const z of marks.zones) { const p = screen(z), d = Math.hypot(p.x - x, p.y - y); if (d < near) { near = d; best = z; } }
+    if (best) return { lat: best.lat, lon: best.lon, zone: best };
+  }
+  const close = (list, reach) => list.map(o => { const p = screen(o); return { o, d: Math.hypot(p.x - x, p.y - y) }; }).filter(e => e.d < reach).sort((a, b) => a.d - b.d).map(e => e.o)[0];
+  const ring = close(rings, 20);
+  if (ring) return { lat: ring.lat, lon: ring.lon, ring };
+  const field = view.zoom >= 7.5 && close(marks.fields, 24);
+  if (field) return { lat: field.lat, lon: field.lon, field };
+  return unscreen(x, y);
+}
+function lift(e) {
+  if (!fingers.delete(e.pointerId)) return;
+  if (e.type === 'pointerup' && start && !start.moved && fingers.size === 0) { target = pick(e.clientX, e.clientY); dirty = true; }
+  start = null; save();
+}
+canvas.addEventListener('pointerup', lift);
+canvas.addEventListener('pointercancel', lift);
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  const c = show.follow ? { x: W / 2, y: H / 2 } : { x: e.clientX, y: e.clientY };
+  zoomAt(c.x, c.y, view.zoom - e.deltaY / 400); save();
+}, { passive: false });
+for (const id of ['follow', 'headup', 'zones', 'sams', 'night', 'trail', 'route', 'friends', 'foes', 'shots', 'compass']) $(id).addEventListener('click', () => {
+  show[id] = !show[id];
+  if (id === 'headup' && show.headup) show.follow = true; // the map can only turn around you
+  dirty = true; save();
+});
+$('dim').addEventListener('click', () => { show.dim = show.dim > 25 ? show.dim - 25 : 100; dirty = true; save(); }); // 100, 75, 50, 25, back to 100
+$('layer').addEventListener('click', () => { // street map, satellite, then no picture at all (symbols on black)
+  if (!show.map) { show.map = true; show.satellite = false; } else if (!show.satellite) show.satellite = true; else show.map = false;
+  dirty = true; save();
+});
+$('in').addEventListener('click', () => { zoomAt(W / 2, H / 2, view.zoom + 1); save(); });
+$('out').addEventListener('click', () => { zoomAt(W / 2, H / 2, view.zoom - 1); save(); });
+$('clear').addEventListener('click', () => { target = null; $('samTypes').hidden = true; dirty = true; });
+// Servers often show a site without saying what it is, so you can add the ring yourself.
+for (const type of MY_SAMS) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.textContent = type;
+  b.addEventListener('click', () => {
+    if (!target) return;
+    (mine[marks.name] = mine[marks.name] || []).push({ type, lat: target.lat, lon: target.lon });
+    saveMine(); show.sams = true; save(); target = null; $('samTypes').hidden = true; dirty = true;
+  });
+  $('samTypes').append(b);
+}
+$('addSam').addEventListener('click', () => { $('samTypes').hidden = !$('samTypes').hidden; });
+$('dropSam').addEventListener('click', () => {
+  const added = target && addedAt(target);
+  if (added) mine[marks.name] = mine[marks.name].filter(r => r !== added);
+  saveMine(); target = null; dirty = true;
+});
+$('nearest').addEventListener('click', () => {
+  const n = nearestBase();
+  if (n) { target = { lat: n.z.lat, lon: n.z.lon, zone: n.z }; dirty = true; }
+});
+
+// ---- Kneeboard
+let page = 0, whole = false;
+const pages = () => marks.pages.filter(p => !p.a || (own && p.a === own.name));
+function openPage(n) {
+  const list = pages();
+  const none = !list.length;
+  for (const id of ['prev', 'next', 'fit']) $(id).hidden = none;
+  $('noPages').hidden = !none; $('pageImage').hidden = none; $('book').hidden = false;
+  if (none) {
+    setText('pageName', marks.name || 'Kneeboard');
+    setText('noPages', marks.known ? 'This server has no kneeboard pages.' : marks.name ? 'No pages saved for this server yet. If it has any, they appear after your first visit.' : 'Join a server to see its kneeboard.');
+    return;
+  }
+  page = (n + list.length) % list.length;
+  const p = list[page], title = p.n.replace(/^\d+[_\s-]+/, '').replace(/_/g, ' ');
+  const name = /^\d*$/.test(title) ? 'Page' : title;
+  $('pageImage').src = '/page/' + p.i + '?' + marks.rev;
+  $('pageImage').alt = 'Kneeboard: ' + name;
+  setText('pageName', name + '  ' + (page + 1) + ' of ' + list.length);
+  $('sheet').scrollTop = 0;
+}
+$('openBook').addEventListener('click', () => openPage(Math.max(0, Math.min(page, pages().length - 1))));
+$('prev').addEventListener('click', () => openPage(page - 1));
+$('next').addEventListener('click', () => openPage(page + 1));
+$('shut').addEventListener('click', () => { $('book').hidden = true; });
+$('fit').addEventListener('click', () => { whole = !whole; $('sheet').classList.toggle('whole', whole); setText('fit', whole ? 'Full width' : 'Whole page'); });
+addEventListener('resize', () => { dirty = true; });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !source) connect(); });
+
+// ---- Draw only when something changed
+let lastFrame = 0;
+function frame(now) {
+  const dt = Math.min(0.2, (now - lastFrame) / 1000); lastFrame = now;
+  if (shown && own) {
+    const k = Math.min(1, dt * 6), dLat = own.lat - shown.lat, dLon = own.lon - shown.lon;
+    if (Math.abs(dLat) + Math.abs(dLon) > 1e-7) { shown.lat += dLat * k; shown.lon += dLon * k; dirty = true; }
+    const want = (own.hdg || 0) + (own.grid || 0), off = Math.atan2(Math.sin(want - turn), Math.cos(want - turn));
+    if (Math.abs(off) > 0.0005) { turn += off * k; if (show.headup) dirty = true; }
+    if (show.follow && fingers.size === 0 && (view.lat !== shown.lat || view.lon !== shown.lon)) { view.lat = shown.lat; view.lon = shown.lon; dirty = true; }
+  }
+  if (units.length && Date.now() - unitsAt > 10000 && Date.now() - lastData < 3000) { units = []; dirty = true; }
+  if (shots.size) { if (now - shotsAt > 3000) shots.clear(); dirty = true; }
+  syncPages();
+  if (dirty) { dirty = false; if ($('sys').hidden) draw(); panels(); } // the map is not redrawn while the systems display covers it
+  requestAnimationFrame(frame);
+}
+setInterval(() => { dirty = true; }, 1000);
+requestAnimationFrame(frame);
+connect();
+</script>
+</body>
+</html>
