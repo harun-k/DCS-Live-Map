@@ -39,6 +39,22 @@ The compiler is the .NET Framework 4 one that ships with Windows, so the C# is v
 The script writes what it found to `dcs.log` once per mission (lines containing `LiveMap` and `check:`). That is the
 way to see what a real aircraft reports.
 
+## The C-130J CNI-MU
+
+The three units are screens 8, 9 and 10 of `list_indication`. Their items have no usable places, so the script runs the
+game's own page files (`Mods\aircraft\C130J\Cockpit\Scripts\CNI_MU\pages\*.lua`, read-only, in a sandbox) to learn where
+each item of each page sits, and fits what the screen shows to that. Message: `cni` {u: unit, p: page, l: [[row, col,
+align, flags, text], ...]}; `cnix` carries the three EXEC lamps (cockpit arguments 3990, 3992, 3994).
+
+Keys: the page posts `<unit> <KEY>` to `/cni`; the app sends it by UDP to the script, which checks it against a fixed
+list and calls `GetDevice(25|26|27):performClickableAction`. `dev-tools/cni-test.lua` and `cni-pages.lua` test this
+without the game.
+
+## The designer
+
+`design.html` is served at `/design` and shows the real page in a frame. The layout is one line of JSON in `layout.json`
+next to the exe (`GET/POST /config`, POST from the PC only) and is sent to every open page as `cfg`.
+
 ## Pairing
 
 An 8-character code travels in the URL fragment, is posted to `/pair`, and is exchanged for an HttpOnly, SameSite
