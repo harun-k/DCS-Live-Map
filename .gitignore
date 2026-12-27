@@ -1,0 +1,12 @@
+# Built programs and anything personal stay off GitHub
+*.exe
+build/
+pairing-code.txt
+NOTES FOR CLAUDE.md
+READ ME FIRST.txt
+Restore.cmd
+export-line.txt
+layout.json
+cni.webp
+*.zip
+release/

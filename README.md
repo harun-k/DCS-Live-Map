@@ -25,19 +25,26 @@ It was built to see how far you can go **without failing the integrity check**: 
 - Airfield cards: runways, tower frequencies, TACAN, ILS, VOR, NDB
 - The server's kneeboard pages, night mode, map dimming
 
-**Display pages** (ALL, SYS, FLT, SMS), laid out like a cockpit display with keys around the edge
-- FLT: attitude, HSI, speeds, altitudes, G, AoA, wind. Works for every aircraft.
+**Display pages** (ALL, SYS, FLT, SMS, DED, CNI), laid out like a cockpit display with touch keys around the edge
+- FLT: attitude, HSI, speeds, altitudes, G, AoA, wind. Works for every aircraft. The F-16 also gets its DED here.
 - SMS: what hangs on each station, chaff, flare, gun. Works for every aircraft that reports its stores.
 - SYS: engine, fuel, hydraulics and cautions, with its own layout for:
 
 | Aircraft | What SYS shows |
 | --- | --- |
-| F-16C | RPM, FTIT, oil, nozzle, fuel flow, fuel by system, hydraulics A/B, EPU, cabin altitude, caution lights |
+| F-16C | RPM, FTIT, oil, nozzle, fuel flow, fuel by system, hydraulics A/B, EPU, cabin altitude, caution lights, and the **DED** (all pages, laid out as in the jet) |
 | F/A-18C | Both engines (RPM, EGT, fuel flow, oil), fuel total / internal / bingo, hydraulics 1/2, brake pressure, cautions |
 | C-130J | Fuel in every tank, APU, bleed air, aux hydraulics, fuel pressure, cabin altitude and pressure, DC volts |
 | Everything else | Plain tiles with whatever DCS reports (gear, flaps, RPM, temperature, fuel) |
 
+- DED: the F-16's data entry display on a page of its own.
+- CNI: a virtual **C-130J CNI-MU**. The screen shows what the pilot's, copilot's or aug crew's unit shows, and the keys on the tablet press the keys in the cockpit. The EXEC light is shown too.
+
 The aircraft is recognised by itself when you get into the cockpit.
+
+**Make it yours**
+
+Click **Customize the display...** in the app window. A designer opens that shows the real tablet page: add pages, drag and resize the panels, choose which pages the keys open, then click **Save to iPad**. The tablet changes right away.
 
 ## Install
 
@@ -65,9 +72,10 @@ Click **Remove from DCS** in the app window, then delete the exe. That takes out
 
 ## Is it safe for the integrity check?
 
-- It never writes to the DCS game folder. It reads a few data files there and nothing more.
+- It never writes to the DCS game folder. It reads a few data files there (for example the F-16's DED page layouts) and nothing more.
 - It adds `Saved Games\DCS\Scripts\LiveMap\LiveMap.lua` and one line at the end of `Saved Games\DCS\Scripts\Export.lua`. If you already have an `Export.lua` (SRS, Tacview, DCS-BIOS...), your lines are kept and a backup is made.
 - The script uses the export functions DCS documents for this purpose, plus `list_indication`, which only reads the text a cockpit screen is already showing.
+- The C-130J CNI keys are pressed with `performClickableAction`, the same call other export tools use for cockpit buttons. Only the CNI-MU's own keys can be pressed, only in a C-130J, and only from a paired device. Untick **iPad can press the C-130J CNI keys** in the app window to switch it off.
 - **Servers stay in charge.** If a server switches off object export, you do not see other units. This app does not work around that, and it will not be changed to do so.
 
 ## What it cannot show
@@ -84,6 +92,7 @@ Honestly: it was built by one pilot for their own setup.
 
 - Map, missiles, sides, F-16 panels and the C-130J overhead values have been checked in real flights.
 - The F/A-18C panels and the SMS station order have so far only been checked against a stand-in for DCS.
+- The C-130J CNI: the screen text has been read in a real flight. The key presses and the EXEC light have so far only been checked against a stand-in for DCS. A few items on a few CNI pages may sit in the wrong place; those the script is not sure about are drawn in amber.
 - Maps with zones and airfield data: Caucasus, Syria, Persian Gulf, Marianas, Kola. Other maps still show your position, but not zones.
 
 If something reads wrong in your aircraft, open an issue and attach the lines containing `LiveMap` from `Saved Games\DCS\Logs\dcs.log`. The script writes what the aircraft really reported there, once per mission.
@@ -100,7 +109,7 @@ No tools needed: the C# compiler that ships with Windows is enough.
 
 Double-click `Build.cmd`. The result is `build\DCS Live Map.exe`.
 
-- `app/source/src/` is the Windows app (C# 5, WinForms) and `index.html`, the whole tablet page.
+- `app/source/src/` is the Windows app (C# 5, WinForms), `index.html`, the whole tablet page, and `design.html`, the designer.
 - `app/source/dcs/LiveMap.lua` is the DCS export script. It is packed inside the exe.
 - `dev-tools/` has a stand-in for DCS for testing without the game, and the airfield data generator.
 - [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) explains the design.
