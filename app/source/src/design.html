@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DCS Live Map - Display designer</title>
+<link rel="icon" href="/icon.png">
+<style>
+/* The display designer. It runs on the PC, in its own window. The middle shows the real display page; the boxes
+   drawn over it are the panels of the page being edited. Every change is saved and sent to the open displays. */
+:root { --bg: #14171a; --panel: #1d2125; --edge: #30363c; --text: #e8ecef; --muted: #98a2ab; --acc: #37e08a; --warn: #ff6b5e; }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+[hidden] { display: none !important; }
+body { display: grid; grid-template-columns: 290px minmax(0, 1fr) 290px; grid-template-rows: auto minmax(0, 1fr); background: var(--bg); color: var(--text); font: 14px/1.4 "Segoe UI", system-ui, sans-serif; user-select: none; }
+header { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--edge); background: var(--panel); }
+header h1 { margin: 0; font-size: 16px; font-weight: 600; }
+#status { flex: 1; color: var(--muted); font-size: 13px; }
+#status.bad { color: var(--warn); }
+button, select, input[type=text] { font: inherit; color: var(--text); background: #262b30; border: 1px solid var(--edge); border-radius: 6px; padding: 6px 10px; }
+button { cursor: pointer; }
+button:hover:not(:disabled) { border-color: #56606a; background: #2d3338; }
+button:disabled { opacity: .4; cursor: default; }
+button.on { background: var(--acc); border-color: var(--acc); color: #04140b; font-weight: 600; }
+.seg { display: flex; } .seg button { flex: 1; border-radius: 0; margin-left: -1px; padding: 6px 4px; } .seg button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; } .seg button:last-child { border-radius: 0 6px 6px 0; }
+aside { overflow: auto; padding: 14px; background: var(--panel); }
+#left { border-right: 1px solid var(--edge); } #right { border-left: 1px solid var(--edge); }
+h2 { margin: 0 0 8px; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+h2:not(:first-child) { margin-top: 20px; }
+p { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
+#mode { margin-bottom: 16px; }
+.list { list-style: none; margin: 0 0 10px; padding: 0; }
+.list li { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; padding: 3px 4px 3px 8px; border: 1px solid var(--edge); border-radius: 7px; background: #22272b; }
+.list li.sel { border-color: var(--acc); background: #1c2a23; }
+.list li.fixed { color: var(--muted); padding: 8px; }
+.list li.used { opacity: .5; }
+.list li span { flex: 1; padding: 4px 2px; }
+#pages .name { flex: 1; text-align: left; background: none; border: 0; padding: 5px 4px; font-weight: 600; letter-spacing: .04em; }
+#pages .name small { font-weight: 400; color: var(--muted); letter-spacing: 0; margin-left: 6px; }
+.mini { padding: 2px 7px; min-width: 26px; }
+.stack { display: grid; gap: 6px; }
+label.row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+label.row > span { flex: 1; }
+label.row select, label.row input[type=text] { flex: 1; min-width: 0; }
+input[type=color] { width: 46px; height: 28px; padding: 0; border: 1px solid var(--edge); border-radius: 6px; background: none; cursor: pointer; }
+input[type=range] { flex: 1; accent-color: var(--acc); }
+#themes { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+#themes button { padding: 6px 2px; border-left-width: 6px; }
+main { position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+#device { position: relative; flex: none; box-shadow: 0 10px 40px rgba(0, 0, 0, .5); }
+#view { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; background: #000; }
+#over { position: absolute; display: none; }
+#over.on { display: block; }
+#over.on.grid { background-image: linear-gradient(rgba(255, 255, 255, .05) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 255, 255, .05) 1px, transparent 1px); }
+.box { position: absolute; border: 1px dashed rgba(255, 255, 255, .3); border-radius: 8px; cursor: move; touch-action: none; }
+#over:not(.grid) .box:not(.sel):not(:hover) { border-color: transparent; }
+.box:hover { border-color: #fff; background: rgba(255, 255, 255, .04); }
+.box.sel { border: 2px solid var(--acc); background: rgba(55, 224, 138, .07); }
+.box.clash { border-color: var(--warn); background: rgba(255, 107, 94, .12); }
+.box .tag { position: absolute; left: 4px; top: 4px; padding: 1px 7px; border-radius: 4px; background: rgba(0, 0, 0, .8); color: #fff; font-size: 11px; white-space: nowrap; pointer-events: none; opacity: 0; }
+.box:hover .tag, .box.sel .tag { opacity: 1; }
+.box .x { position: absolute; right: 3px; top: 3px; width: 22px; height: 22px; padding: 0; border-radius: 50%; line-height: 1; background: rgba(0, 0, 0, .85); opacity: 0; }
+.box:hover .x, .box.sel .x { opacity: 1; }
+.box .grip { position: absolute; width: 20px; height: 20px; border: 0 solid #fff; opacity: 0; touch-action: none; }
+.box .grip.se { right: -2px; bottom: -2px; cursor: nwse-resize; border-width: 0 4px 4px 0; border-radius: 0 0 8px 0; }
+.box .grip.nw { left: -2px; top: -2px; cursor: nwse-resize; border-width: 4px 0 0 4px; border-radius: 8px 0 0 0; }
+.box .grip.ne { right: -2px; top: -2px; cursor: nesw-resize; border-width: 4px 4px 0 0; border-radius: 0 8px 0 0; }
+.box .grip.sw { left: -2px; bottom: -2px; cursor: nesw-resize; border-width: 0 0 4px 4px; border-radius: 0 0 0 8px; }
+.box:hover .grip, .box.sel .grip { opacity: 1; border-color: var(--acc); }
+.box .x { right: 22px; }
+#pages li.fixed button { flex: 1; text-align: left; background: none; border: 0; padding: 0; color: inherit; }
+#empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; color: var(--muted); font-size: 16px; pointer-events: none; }
+#gate { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--bg); font-size: 17px; text-align: center; padding: 30px; z-index: 9; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Display designer</h1>
+  <span id="status">Starting...</span>
+  <button id="demo" type="button" class="on" title="Made-up flight data, so the preview moves while DCS is closed">Demo flight</button>
+  <button id="grid" type="button" class="on" title="Show the squares that panels snap to">Grid</button>
+  <div class="seg" title="How the tablet is held, for this preview"><button id="land" type="button" class="on">Sideways</button><button id="port" type="button">Upright</button></div>
+  <button id="undo" type="button" disabled>Undo</button>
+  <button id="reset" type="button">Back to standard</button>
+  <button id="discard" type="button" disabled title="Throw away everything since the last save">Discard</button>
+  <button id="save" type="button" disabled>Save to iPad</button>
+</header>
+<aside id="left">
+  <div class="seg" id="mode"><button id="mPages" type="button" class="on">Pages</button><button id="mLook" type="button">Look</button></div>
+  <div id="paneP">
+    <p>The keys along the top of the display, in this order. Untick a page to hide it.</p>
+    <ul id="pages" class="list"></ul>
+    <div class="stack">
+      <button id="newPage" type="button">+ New empty page</button>
+      <button id="copyPage" type="button">+ Copy this page to change it</button>
+    </div>
+    <h2>Opens on</h2>
+    <label class="row"><select id="start"></select></label>
+    <h2>Standard pages</h2>
+    <label class="row"><input id="dedFlt" type="checkbox"> F-16 DED on the FLT page</label>
+    <label class="row"><input id="dedAll" type="checkbox"> F-16 DED on the ALL page</label>
+  </div>
+  <div id="paneL" hidden>
+    <h2>Ready-made looks</h2>
+    <div id="themes"></div>
+    <h2>Colours</h2>
+    <label class="row"><span>Main</span><input id="lCol" type="color"></label>
+    <label class="row"><span>Second</span><input id="lAcc" type="color"></label>
+    <label class="row"><span>Screen</span><input id="lBg" type="color"></label>
+    <label class="row"><span>Panels</span><input id="lPbg" type="color"></label>
+    <h2>Glow</h2>
+    <div class="seg" data-look="glow"><button type="button" data-v="0">Off</button><button type="button" data-v="1">Soft</button><button type="button" data-v="2">Strong</button></div>
+    <h2>Frame</h2>
+    <div class="seg" data-look="frame"><button type="button" data-v="grey">Grey keys</button><button type="button" data-v="dark">Dark keys</button><button type="button" data-v="slim">No frame</button></div>
+    <h2>Panel edges</h2>
+    <div class="seg" data-look="edge"><button type="button" data-v="line">Thin</button><button type="button" data-v="bold">Bold</button><button type="button" data-v="none">None</button></div>
+    <label class="row" style="margin-top:10px"><span>Corners</span><input id="lRound" type="range" min="0" max="24"></label>
+    <h2>Lettering</h2>
+    <div class="seg" data-look="font"><button type="button" data-v="mono">Instrument</button><button type="button" data-v="sans">Plain</button></div>
+    <h2>Effects</h2>
+    <label class="row"><input id="lScan" type="checkbox"> Screen lines, like an old display</label>
+    <label class="row"><input id="lMotion" type="checkbox"> Panels fade in when a page opens</label>
+  </div>
+</aside>
+<main id="stage">
+  <div id="device"><iframe id="view" title="The display"></iframe><div id="over" class="grid"></div><div id="empty" hidden></div></div>
+</main>
+<aside id="right">
+  <div id="forMap" hidden>
+    <h2>Map page</h2>
+    <p>The keys around the screen work here just as on the iPad: try them. The map itself has nothing to arrange. Its colour and frame follow the Look tab.</p>
+  </div>
+  <div id="forStd" hidden>
+    <h2>Standard page</h2>
+    <p>This page has its standard layout. Drag any panel to move it, or pull a corner to resize it, and the page is yours to arrange. You can put it back to standard at any time.</p>
+    <button id="ownCopy" type="button">Add or remove panels</button>
+  </div>
+  <div id="forFixed" hidden>
+    <h2>CNI page</h2>
+    <p>The C-130J's CNI-MU: its screen and its keys. In a C-130J the keys press the real ones in the cockpit; here in the designer they press nothing. This page has one fixed layout. Its place among the keys and whether it shows are set in the list on the left.</p>
+  </div>
+  <div id="forOwn" hidden>
+    <h2>This page</h2>
+    <label class="row">Key label <input id="pageName" type="text" maxlength="6" spellcheck="false"></label>
+    <button id="pageStd" type="button" style="margin-bottom:12px" hidden>Put this page back to standard</button>
+    <div id="upBox" hidden><p id="upNote"></p><button id="same" type="button" style="margin-bottom:10px">Same as sideways</button></div>
+    <div id="forPanel" hidden>
+      <h2 id="panelName">Panel</h2>
+      <label class="row" id="rField" hidden><span>Shows</span><select id="pField"></select></label>
+      <label class="row" id="rClock" hidden><span>Time</span><select id="pClock"><option value="local">This PC's time</option><option value="zulu">Zulu (UTC)</option></select></label>
+      <label class="row" id="rText" hidden><span>Text</span><input id="pText" type="text" maxlength="24" spellcheck="false"></label>
+      <label class="row" id="rTitle"><input id="pTitle" type="checkbox"> Show its title</label>
+      <label class="row"><input id="pOwn" type="checkbox"> <span>Its own colour</span><input id="pCol" type="color"></label>
+      <div class="seg"><button id="toFront" type="button">To front</button><button id="toBack" type="button">To back</button><button id="fill" type="button" title="As large as it can go without covering another panel">Grow</button></div>
+    </div>
+    <h2>Add to this page</h2>
+    <p>Drag a panel to move it, any corner to resize it. Arrow keys nudge the selected one. The keys around the screen work when you click them.</p>
+    <ul id="palette" class="list"></ul>
+  </div>
+</aside>
+<div id="gate">Connecting to DCS Live Map...</div>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const GRID = 24, MAX_PAGES = 7, STD = ['all', 'sys', 'flt', 'sms', 'ded', 'cni'], FIXED = ['cni']; // FIXED: a standard page that cannot be rearranged
+const STD_NOTE = { all: 'every panel', sys: 'engine, fuel', flt: 'attitude, HSI', sms: 'stores', ded: 'F-16 DED, large', cni: 'C-130J CNI, keys' };
+// The panels that can be placed: name and the size a new one starts at (in grid squares). The last three can be added many times.
+const PANELS = { adi: ['Attitude and speeds', 9, 9], hsi: ['HSI and steerpoint', 9, 9], ded: ['DED (F-16)', 8, 4], eng: ['Engine', 8, 9], fuel: ['Fuel', 7, 9],
+  hyd: ['Hydraulics', 8, 9], cfg: ['Gear, flaps, cautions', 7, 5], stn: ['Stations', 17, 6], exp: ['Chaff, flare, gun', 7, 5], load: ['Loadout list', 7, 9], grp: ['Other data', 16, 4],
+  val: ['One value, large', 5, 3], clk: ['Clock', 5, 3], txt: ['Your own text', 6, 2] };
+const MANY = ['val', 'clk', 'txt'];
+const FIELDS = { ias: 'Airspeed (IAS)', tas: 'True airspeed', mach: 'Mach', alt: 'Altitude', ralt: 'Radar altitude', vvi: 'Vertical speed', hdg: 'Heading', aoa: 'Angle of attack', g: 'G', maxg: 'Max G',
+  stpt: 'Steerpoint number', brg: 'Bearing and range', ete: 'Time to steerpoint', bull: 'Bullseye', wind: 'Wind', fuel: 'Fuel total', fint: 'Fuel internal', fext: 'Fuel external', endu: 'Endurance',
+  ff: 'Fuel flow', gear: 'Gear', flaps: 'Flaps', brake: 'Speed brake', chaff: 'Chaff', flare: 'Flares', gun: 'Gun rounds', cabin: 'Cabin altitude' };
+// What a copy of a standard page starts as, held sideways and held upright.
+const SEEDS = {
+  all: [['eng', 0, 0, 8, 9], ['adi', 8, 0, 9, 9], ['fuel', 17, 0, 7, 9], ['hyd', 0, 9, 8, 9], ['hsi', 8, 9, 9, 9], ['ded', 17, 9, 7, 4], ['cfg', 17, 13, 7, 5], ['stn', 0, 18, 17, 6], ['exp', 17, 18, 7, 6]],
+  sys: [['eng', 0, 0, 11, 10], ['hyd', 0, 10, 11, 8], ['cfg', 0, 18, 11, 6], ['fuel', 11, 0, 13, 24]],
+  flt: [['adi', 0, 0, 12, 17], ['hsi', 12, 0, 12, 17], ['ded', 4, 17, 16, 7]],
+  sms: [['stn', 0, 0, 24, 12], ['exp', 0, 12, 10, 12], ['load', 10, 12, 14, 12]],
+  ded: [['ded', 0, 4, 24, 14]] };
+const SEEDS_UP = {
+  all: [['adi', 0, 0, 24, 6], ['hsi', 0, 6, 12, 6], ['fuel', 12, 6, 12, 6], ['eng', 0, 12, 12, 5], ['hyd', 12, 12, 12, 5], ['ded', 0, 17, 10, 3], ['cfg', 10, 17, 7, 3], ['exp', 17, 17, 7, 3], ['stn', 0, 20, 24, 4]],
+  sys: [['eng', 0, 0, 24, 7], ['fuel', 0, 7, 24, 10], ['hyd', 0, 17, 14, 7], ['cfg', 14, 17, 10, 7]],
+  flt: [['adi', 0, 0, 24, 10], ['hsi', 0, 10, 24, 10], ['ded', 0, 20, 24, 4]],
+  sms: [['stn', 0, 0, 24, 8], ['exp', 0, 8, 24, 5], ['load', 0, 13, 24, 11]],
+  ded: [['ded', 0, 8, 24, 8]] };
+const LOOK = { col: '#37e08a', acc: '#4dd0e1', bg: '#000000', pbg: '#020403', glow: 0, frame: 'grey', edge: 'line', round: 12, font: 'mono', scan: false, motion: true };
+const THEMES = {
+  Standard: {},
+  Phosphor: { col: '#5dff9b', pbg: '#010a05', bg: '#000300', glow: 2, scan: true, edge: 'none', round: 4 },
+  Amber: { col: '#ffb627', acc: '#ffe08a', pbg: '#0a0700', glow: 1, frame: 'dark' },
+  Ice: { col: '#7fe3ff', acc: '#ffffff', bg: '#01060a', pbg: '#04101a', glow: 1, frame: 'dark', edge: 'bold', round: 16 },
+  'Night red': { col: '#e0362c', acc: '#ff8a5c', pbg: '#0a0101', frame: 'dark', round: 8 },
+  Paper: { col: '#e9edea', acc: '#8ecbff', bg: '#0b0d0f', pbg: '#15181b', frame: 'slim', font: 'sans', round: 18 } };
+const fresh = () => ({ start: 'map', dedFlt: true, dedAll: true, look: Object.assign({}, LOOK), tabs: STD.map(id => ({ id, name: id.toUpperCase(), on: true })) });
+
+let cfg = fresh(), sel = 'all', picked = null, upright = false, ready = false, saveTimer = 0, keyNo = 1, softAt = 0;
+let mapUp = false, ghosts = []; // mapUp: the preview shows the map page. ghosts: where a standard page's panels are, so they can be picked up
+const past = [];
+const code = decodeURIComponent(location.hash.slice(1)).trim();
+const view = $('view'), over = $('over');
+const page = () => cfg.tabs.find(t => t.id === sel);
+const isStd = t => STD.includes(t.id); // a page that comes with the app
+const stdLay = t => isStd(t) && (FIXED.includes(t.id) || !Array.isArray(t.items)); // ... and still has its standard layout
+const seed = list => list.map(([p, x, y, w, h]) => ({ p, x, y, w, h }));
+const key = i => i.k || i.p; // what tells one panel on a page from another
+const title = i => i.p === 'val' ? FIELDS[i.f] : i.p === 'txt' ? 'Text: ' + (i.s || '') : PANELS[i.p][0];
+// A page of your own has one layout for the tablet held sideways and, once you change it while Upright is chosen, another for upright.
+const lay = t => upright && t.up ? t.up : t.items;
+const mine = t => { if (upright && !t.up) t.up = t.items.map(i => Object.assign({}, i)); return lay(t); }; // call before changing it
+const drop1 = (t, k) => { const list = mine(t), n = list.findIndex(i => key(i) === k); if (n >= 0) list.splice(n, 1); };
+const chosen = () => { const t = page(); return t && !stdLay(t) && picked ? lay(t).find(i => key(i) === picked) : null; };
+
+function tidy(m) { // whatever was saved before, made safe to edit
+  const out = fresh();
+  if (!m || !Array.isArray(m.tabs) || !m.tabs.length) return out;
+  out.start = String(m.start || 'map'); out.dedFlt = m.dedFlt !== false; out.dedAll = m.dedAll !== false;
+  const old = { green: '#37e08a', amber: '#ffb627', cyan: '#5fd9ea', white: '#e6ebe8' }[m.color];
+  if (old) out.look.col = old;
+  if (m.look) for (const k in LOOK) if (typeof m.look[k] === typeof LOOK[k]) out.look[k] = m.look[k];
+  out.tabs = [];
+  const read = list => {
+    const got = [];
+    for (const i of list) {
+      if (!i || !PANELS[i.p] || (!MANY.includes(i.p) && got.some(o => o.p === i.p))) continue;
+      const it = { p: i.p, x: i.x | 0, y: i.y | 0, w: Math.max(1, i.w | 0), h: Math.max(1, i.h | 0) };
+      if (MANY.includes(i.p)) it.k = 'k' + keyNo++;
+      if (i.nt === true) it.nt = true;
+      if (/^#[0-9a-f]{6}$/i.test(i.c)) it.c = i.c;
+      if (i.p === 'val') it.f = FIELDS[i.f] ? i.f : 'ias';
+      if (i.p === 'clk') it.f = i.f === 'zulu' ? 'zulu' : 'local';
+      if (i.p === 'txt') it.s = String(i.s || '').slice(0, 24);
+      got.push(it);
+    }
+    return got;
+  };
+  for (const t of m.tabs) {
+    if (!t || typeof t.id !== 'string' || out.tabs.some(o => o.id === t.id)) continue;
+    const tab = { id: t.id, name: String(t.name || t.id).slice(0, 6).toUpperCase(), on: t.on !== false };
+    if (!STD.includes(t.id) || (Array.isArray(t.items) && !FIXED.includes(t.id))) { tab.items = Array.isArray(t.items) ? read(t.items) : []; if (Array.isArray(t.up)) tab.up = read(t.up); }
+    out.tabs.push(tab);
+  }
+  for (const id of STD) if (!out.tabs.some(t => t.id === id)) out.tabs.push({ id, name: id.toUpperCase(), on: id === 'cni' && out.tabs.filter(t => t.on).length < MAX_PAGES }); // a standard page is never lost; the CNI page, new in 0.36, comes switched on
+  // Earlier versions made a copy called the same as a standard page and hid the standard one. Fold each such pair into one page.
+  for (const s of out.tabs.filter(t => STD.includes(t.id) && !t.on && !t.items)) {
+    const same = out.tabs.filter(t => !STD.includes(t.id) && t.name === s.name), c = same[same.length - 1]; // the newest copy is the one kept
+    if (!c) continue;
+    for (const x of same) if (x !== c) { if (out.start === x.id) out.start = s.id; out.tabs.splice(out.tabs.indexOf(x), 1); }
+    s.items = c.items; if (c.up) s.up = c.up; s.on = c.on;
+    if (out.start === c.id) out.start = s.id;
+    out.tabs.splice(out.tabs.indexOf(s), 1); out.tabs.splice(out.tabs.indexOf(c), 1, s);
+  }
+  return out;
+}
+
+// ---- Saving and showing
+function status(text, bad) { $('status').textContent = text; $('status').classList.toggle('bad', !!bad); }
+function push() { // the display inside this window follows at once
+  const w = view.contentWindow;
+  if (ready && w && w.designShow) w.designShow(cfg, mapUp ? 'map' : sel);
+}
+// Nothing reaches the iPad until Save is pressed. Until then the changes are only in this window's preview.
+let savedAs = '', needSave = false; // needSave: doubled pages from an older version were folded on opening
+function save() { // called after every change: shows whether there is something to save
+  const dirty = needSave || JSON.stringify(cfg) !== savedAs;
+  $('save').disabled = $('discard').disabled = !dirty; $('save').classList.toggle('on', dirty);
+  status(dirty ? 'Not on the iPad yet. Press Save to iPad when you are happy with it.' : 'Saved. The iPad shows this.');
+}
+$('save').addEventListener('click', async () => {
+  const body = JSON.stringify(cfg);
+  let r = null;
+  try { r = await fetch('/config', { method: 'POST', body }); } catch (e) { }
+  if (r && r.ok) { savedAs = body; needSave = false; save(); }
+  else status(r && r.status === 401 ? 'Not saved: this window lost its link. Close it and open it again from DCS Live Map.' : 'Not saved: DCS Live Map is not answering. Is it still open?', true);
+});
+$('discard').addEventListener('click', () => {
+  if (!confirm('Throw away every change since the last save?')) return;
+  edit(() => { cfg = JSON.parse(savedAs); picked = null; });
+});
+addEventListener('beforeunload', e => { if (needSave || JSON.stringify(cfg) !== savedAs) { e.preventDefault(); e.returnValue = ''; } });
+function remember() { past.push(JSON.stringify({ cfg, sel })); if (past.length > 80) past.shift(); $('undo').disabled = false; }
+function changed() { push(); render(); save(); } // the preview first: the boxes are measured from it
+function edit(fn) { remember(); fn(); changed(); }
+function tweak(fn) { // for sliders, colour pickers and typing: one Undo step for a run of small changes, and the control keeps its focus
+  if (Date.now() - softAt > 900) remember();
+  softAt = Date.now();
+  fn(); boxes(); push(); save();
+}
+
+// ---- The preview and the boxes over it
+function fit() {
+  const W = upright ? 820 : 1180, H = upright ? 1180 : 820, room = $('stage').getBoundingClientRect();
+  const k = Math.min((room.width - 30) / W, (room.height - 30) / H);
+  view.style.width = W + 'px'; view.style.height = H + 'px'; view.style.transform = 'scale(' + k + ')';
+  $('device').style.width = W * k + 'px'; $('device').style.height = H * k + 'px';
+  return k;
+}
+const hit = (a, b) => a !== b && a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+// Where the panels of a standard page are now, on the grid: what your own copy of it starts as.
+function measure() {
+  const w = view.contentWindow, d = view.contentDocument, host = d.getElementById('sysPages').getBoundingClientRect(), out = [];
+  const snap = (v, size) => Math.max(0, Math.min(GRID, Math.round(v / size * GRID)));
+  const add = (p, el) => {
+    if (!el || !el.offsetParent) return;
+    const r = el.getBoundingClientRect();
+    if (r.width < 30 || r.height < 16) return;
+    const x = Math.min(GRID - 2, snap(r.left - host.left, host.width)), y = Math.min(GRID - 1, snap(r.top - host.top, host.height));
+    out.push({ p, x, y, w: Math.max(2, snap(r.right - host.left, host.width) - x), h: Math.max(1, snap(r.bottom - host.top, host.height) - y) });
+  };
+  for (const p in w.PANELS) add(p, d.querySelector(w.PANELS[p][0]));
+  if (sel === 'ded') add('ded', d.querySelector('#pageDed > section'));
+  return out;
+}
+function own(t, items) { // a standard page becomes yours to arrange, starting exactly as it is now. It stays the same page.
+  t.items = seed(SEEDS[t.id]); t.up = seed(SEEDS_UP[t.id]);
+  if (items && items.length) { if (upright) t.up = items; else t.items = items; }
+  return t;
+}
+function boxes() {
+  const k = fit(), t = page(), doc = ready && view.contentDocument, host = doc && doc.getElementById('sysPages'), show = !!(t && host && !mapUp), std = show && stdLay(t);
+  over.classList.toggle('on', show);
+  if (std && !(drag && drag.std)) ghosts = measure();
+  const list = !show ? [] : std ? ghosts : lay(t);
+  $('empty').hidden = !(show && !std && !list.length);
+  $('empty').textContent = 'This page is empty. Add panels from the list on the right.';
+  if (!show) { over.replaceChildren(); return; }
+  const r = host.getBoundingClientRect();
+  over.style.left = r.left * k + 'px'; over.style.top = r.top * k + 'px'; over.style.width = r.width * k + 'px'; over.style.height = r.height * k + 'px';
+  over.style.backgroundSize = 100 / GRID + '% ' + 100 / GRID + '%';
+  over.replaceChildren(...list.map(it => {
+    const b = document.createElement('div'), tag = document.createElement('span'), x = document.createElement('button');
+    b.className = 'box' + (picked === key(it) ? ' sel' : '') + (list.some(o => hit(it, o)) ? ' clash' : '');
+    b.dataset.k = key(it);
+    b.style.left = it.x / GRID * 100 + '%'; b.style.top = it.y / GRID * 100 + '%'; b.style.width = it.w / GRID * 100 + '%'; b.style.height = it.h / GRID * 100 + '%';
+    tag.className = 'tag'; tag.textContent = title(it);
+    x.className = 'x'; x.type = 'button'; x.textContent = '\u00d7'; x.title = 'Remove this panel';
+    b.append(tag, x, ...['nw', 'ne', 'sw', 'se'].map(g => { const i = document.createElement('i'); i.className = 'grip ' + g; i.dataset.g = g; return i; }));
+    return b;
+  }));
+}
+let drag = null;
+over.addEventListener('pointerdown', e => {
+  const b = e.target.closest('.box'), t = page();
+  if (!b || !t) { picked = null; boxes(); panel(); return; }
+  const std = stdLay(t); // a standard layout: the first change makes it yours to arrange
+  if (e.target.classList.contains('x')) { edit(() => { drop1(std ? own(t, ghosts) : t, b.dataset.k); picked = null; }); return; }
+  const before = JSON.stringify({ cfg, sel }), it = (std ? ghosts : mine(t)).find(i => key(i) === b.dataset.k);
+  if (!it) return;
+  picked = key(it);
+  drag = { it, std, g: e.target.dataset.g || '', x0: e.clientX, y0: e.clientY, was: Object.assign({}, it), moved: false, before };
+  over.setPointerCapture(e.pointerId);
+  boxes(); panel();
+});
+over.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const dx = Math.round((e.clientX - drag.x0) / (over.clientWidth / GRID)), dy = Math.round((e.clientY - drag.y0) / (over.clientHeight / GRID)), it = drag.it, was = drag.was;
+  const lim = (v, lo, hi) => Math.max(lo, Math.min(hi, v)), g = drag.g;
+  let x1 = was.x, y1 = was.y, x2 = was.x + was.w, y2 = was.y + was.h;
+  if (!g) { x1 = lim(x1 + dx, 0, GRID - was.w); y1 = lim(y1 + dy, 0, GRID - was.h); x2 = x1 + was.w; y2 = y1 + was.h; } // moved whole
+  if (g.includes('w')) x1 = lim(x1 + dx, 0, x2 - 2); // or one corner pulled
+  if (g.includes('e')) x2 = lim(x2 + dx, x1 + 2, GRID);
+  if (g.includes('n')) y1 = lim(y1 + dy, 0, y2 - 1);
+  if (g.includes('s')) y2 = lim(y2 + dy, y1 + 1, GRID);
+  const next = { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+  if (next.x === it.x && next.y === it.y && next.w === it.w && next.h === it.h) return;
+  if (!drag.moved) {
+    drag.moved = true; past.push(drag.before); $('undo').disabled = false;
+    if (drag.std) { own(page(), ghosts); drag.std = false; pages(); palette(); }
+  }
+  Object.assign(it, next);
+  boxes(); push();
+});
+const drop = () => { if (drag && drag.moved) save(); drag = null; };
+over.addEventListener('pointerup', drop);
+over.addEventListener('pointercancel', drop);
+addEventListener('keydown', e => {
+  const t = page();
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || !chosen()) return;
+  if (e.key === 'Delete' || e.key === 'Backspace') { edit(() => { drop1(t, picked); picked = null; }); return; }
+  const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  if (!step) return;
+  e.preventDefault();
+  edit(() => {
+    const it = mine(t).find(i => key(i) === picked);
+    if (e.shiftKey) { it.w = Math.max(2, Math.min(GRID - it.x, it.w + step[0])); it.h = Math.max(1, Math.min(GRID - it.y, it.h + step[1])); }
+    else { it.x = Math.max(0, Math.min(GRID - it.w, it.x + step[0])); it.y = Math.max(0, Math.min(GRID - it.h, it.y + step[1])); }
+  });
+});
+
+// ---- The lists at the sides
+function freeSpot(items, w, h) { // the first place a new panel fits without covering another
+  for (let y = 0; y + h <= GRID; y++) for (let x = 0; x + w <= GRID; x++)
+    if (!items.some(o => x < o.x + o.w && o.x < x + w && y < o.y + o.h && o.y < y + h)) return { x, y };
+  return null;
+}
+function panel() { // the settings of the panel that is selected
+  const it = chosen();
+  $('forPanel').hidden = !it;
+  if (!it) return;
+  $('panelName').textContent = PANELS[it.p][0];
+  $('rField').hidden = it.p !== 'val'; $('rClock').hidden = it.p !== 'clk'; $('rText').hidden = it.p !== 'txt'; $('rTitle').hidden = it.p === 'txt';
+  if (it.p === 'val') $('pField').value = it.f;
+  if (it.p === 'clk') $('pClock').value = it.f;
+  if (it.p === 'txt' && document.activeElement !== $('pText')) $('pText').value = it.s || '';
+  $('pTitle').checked = !it.nt; $('pOwn').checked = !!it.c; $('pCol').value = it.c || cfg.look.col;
+}
+const own1 = fn => { const t = page(), it = t && mine(t).find(i => key(i) === picked); if (it) fn(it, mine(t)); }; // change the selected panel
+function palette() {
+  const t = page();
+  $('forMap').hidden = !mapUp; const fixed = !!t && FIXED.includes(t.id); $('forStd').hidden = mapUp || !t || !stdLay(t) || fixed; $('forFixed').hidden = mapUp || !fixed; $('forOwn').hidden = mapUp || !t || stdLay(t);
+  if (!t || stdLay(t)) return;
+  $('pageStd').hidden = !isStd(t);
+  if (document.activeElement !== $('pageName')) $('pageName').value = t.name;
+  $('upBox').hidden = !upright; $('same').disabled = !t.up;
+  $('upNote').textContent = t.up ? 'Held upright, this page has its own layout.' : 'Held upright, this page uses the sideways layout until you change something here.';
+  panel();
+  $('palette').replaceChildren(...Object.keys(PANELS).map(p => {
+    const li = document.createElement('li'), name = document.createElement('span'), b = document.createElement('button'), many = MANY.includes(p), used = !many && lay(t).some(i => i.p === p);
+    name.textContent = PANELS[p][0];
+    b.type = 'button'; b.textContent = used ? 'Remove' : 'Add';
+    li.className = used ? 'used' : '';
+    b.addEventListener('click', () => edit(() => {
+      if (used) { drop1(t, p); picked = null; return; }
+      const list = mine(t);
+      let w = PANELS[p][1], h = PANELS[p][2], at = freeSpot(list, w, h);
+      while (!at && (w > 4 || h > 3)) { w = Math.max(4, w - 1); h = Math.max(3, h - 1); at = freeSpot(list, w, h); } // no room: try it smaller
+      if (!at) at = { x: 0, y: 0 };
+      const it = { p, x: at.x, y: at.y, w, h };
+      if (many) it.k = 'k' + keyNo++;
+      if (p === 'val') it.f = Object.keys(FIELDS).find(f => !list.some(o => o.f === f)) || 'ias';
+      if (p === 'clk') it.f = 'local';
+      if (p === 'txt') it.s = 'TEXT';
+      list.push(it); picked = key(it);
+    }));
+    li.append(name, b);
+    return li;
+  }));
+}
+function pages() {
+  const shown = cfg.tabs.filter(t => t.on).length;
+  const fixed = document.createElement('li');
+  const map = document.createElement('button');
+  map.type = 'button'; map.textContent = 'MAP  (always there)';
+  map.addEventListener('click', () => { mapUp = true; picked = null; push(); render(); });
+  fixed.className = 'fixed' + (mapUp ? ' sel' : ''); fixed.append(map);
+  $('pages').replaceChildren(fixed, ...cfg.tabs.map((t, n) => {
+    const li = document.createElement('li'), on = document.createElement('input'), name = document.createElement('button'), note = document.createElement('small');
+    const mini = (text, tip, off, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'mini'; b.textContent = text; b.title = tip; b.disabled = off; b.addEventListener('click', fn); return b; };
+    li.className = t.id === sel && !mapUp ? 'sel' : '';
+    on.type = 'checkbox'; on.checked = t.on; on.title = 'Show this page on the display';
+    on.disabled = !t.on && shown >= MAX_PAGES;
+    on.addEventListener('change', () => edit(() => { t.on = on.checked; }));
+    name.type = 'button'; name.className = 'name'; name.textContent = t.name;
+    note.textContent = stdLay(t) ? STD_NOTE[t.id] : isStd(t) ? 'rearranged' : 'yours'; name.append(note);
+    name.addEventListener('click', () => { sel = t.id; mapUp = false; picked = null; push(); render(); });
+    li.append(on, name,
+      mini('\u2191', 'Move earlier', n === 0, () => edit(() => { cfg.tabs.splice(n - 1, 0, cfg.tabs.splice(n, 1)[0]); })),
+      mini('\u2193', 'Move later', n === cfg.tabs.length - 1, () => edit(() => { cfg.tabs.splice(n + 1, 0, cfg.tabs.splice(n, 1)[0]); })));
+    if (!isStd(t)) li.append(mini('\u00d7', 'Delete this page', false, () => {
+      if (!confirm('Delete your page "' + t.name + '"?')) return;
+      edit(() => { cfg.tabs.splice(n, 1); if (sel === t.id) sel = cfg.tabs[Math.max(0, n - 1)].id; });
+    }));
+    return li;
+  }));
+  const full = cfg.tabs.length >= 12;
+  $('newPage').disabled = full; $('copyPage').disabled = full || !page() || FIXED.includes(page().id);
+  $('start').replaceChildren(...[{ id: 'map', name: 'MAP' }, ...cfg.tabs.filter(t => t.on)].map(t => { const o = document.createElement('option'); o.value = t.id; o.textContent = t.name; return o; }));
+  $('start').value = [...$('start').options].some(o => o.value === cfg.start) ? cfg.start : 'map';
+  $('dedFlt').checked = cfg.dedFlt; $('dedAll').checked = cfg.dedAll;
+}
+function look() { // the Look controls show what is set
+  const L = cfg.look;
+  $('lCol').value = L.col; $('lAcc').value = L.acc; $('lBg').value = L.bg; $('lPbg').value = L.pbg; $('lRound').value = L.round;
+  $('lScan').checked = L.scan; $('lMotion').checked = L.motion;
+  for (const seg of document.querySelectorAll('[data-look]')) for (const b of seg.children) b.classList.toggle('on', String(L[seg.dataset.look]) === b.dataset.v);
+}
+function render() { if (!page()) sel = cfg.tabs[0].id; pages(); palette(); look(); boxes(); }
+
+function addPage(from) { // a new page of your own: empty, or starting as a copy
+  let n = 1;
+  while (cfg.tabs.some(t => t.id === 'p' + n)) n++;
+  const copy = list => list.map(i => Object.assign({}, i, i.k ? { k: 'k' + keyNo++ } : null));
+  const items = !from ? [] : stdLay(from) ? (ghosts.length && from.id === sel && !upright ? copy(ghosts) : seed(SEEDS[from.id])) : copy(from.items);
+  const t = { id: 'p' + n, name: from ? (isStd(from) ? 'MY' + from.name : from.name).slice(0, 6) : 'PAGE' + n, on: cfg.tabs.filter(o => o.on).length < MAX_PAGES, items };
+  if (from && stdLay(from)) t.up = seed(SEEDS_UP[from.id]); else if (from && from.up) t.up = copy(from.up);
+  cfg.tabs.splice(from ? cfg.tabs.indexOf(from) + 1 : cfg.tabs.length, 0, t);
+  return t;
+}
+$('newPage').addEventListener('click', () => edit(() => { sel = addPage(null).id; picked = null; }));
+$('copyPage').addEventListener('click', () => edit(() => { sel = addPage(page()).id; picked = null; }));
+$('pageStd').addEventListener('click', () => edit(() => { const t = page(); delete t.items; delete t.up; t.name = t.id.toUpperCase(); picked = null; }));
+$('ownCopy').addEventListener('click', () => edit(() => { own(page(), ghosts); picked = null; }));
+// A key pressed in the preview: the designer goes to that page too.
+window.onDisplayTab = id => {
+  if (id === 'map') mapUp = true; else if (cfg.tabs.some(t => t.id === id)) { mapUp = false; sel = id; } else return;
+  picked = null; render(); setTimeout(boxes, 60);
+};
+$('pageName').addEventListener('input', () => {
+  const t = page();
+  if (!t || stdLay(t)) return;
+  tweak(() => { t.name = $('pageName').value.trim().slice(0, 6).toUpperCase() || t.id.toUpperCase(); });
+  pages();
+});
+$('same').addEventListener('click', () => edit(() => { delete page().up; picked = null; }));
+$('start').addEventListener('change', () => edit(() => { cfg.start = $('start').value; }));
+$('dedFlt').addEventListener('change', () => edit(() => { cfg.dedFlt = $('dedFlt').checked; }));
+$('dedAll').addEventListener('change', () => edit(() => { cfg.dedAll = $('dedAll').checked; }));
+
+// the selected panel
+for (const f in FIELDS) { const o = document.createElement('option'); o.value = f; o.textContent = FIELDS[f]; $('pField').append(o); }
+$('pField').addEventListener('change', () => edit(() => own1(it => { it.f = $('pField').value; })));
+$('pClock').addEventListener('change', () => edit(() => own1(it => { it.f = $('pClock').value; })));
+$('pText').addEventListener('input', () => tweak(() => own1(it => { it.s = $('pText').value.slice(0, 24); })));
+$('pTitle').addEventListener('change', () => edit(() => own1(it => { if ($('pTitle').checked) delete it.nt; else it.nt = true; })));
+$('pOwn').addEventListener('change', () => edit(() => own1(it => { if ($('pOwn').checked) it.c = $('pCol').value; else delete it.c; })));
+$('pCol').addEventListener('input', () => tweak(() => own1(it => { it.c = $('pCol').value; $('pOwn').checked = true; })));
+$('toFront').addEventListener('click', () => edit(() => own1((it, list) => { list.splice(list.indexOf(it), 1); list.push(it); })));
+$('toBack').addEventListener('click', () => edit(() => own1((it, list) => { list.splice(list.indexOf(it), 1); list.unshift(it); })));
+$('fill').addEventListener('click', () => edit(() => own1((it, list) => { // push each edge out until it meets another panel or the side
+  const free = c => c.x >= 0 && c.y >= 0 && c.x + c.w <= GRID && c.y + c.h <= GRID && !list.some(o => o !== it && hit(c, o));
+  for (let more = true; more;) {
+    more = false;
+    for (const d of [{ w: 1 }, { h: 1 }, { x: -1, w: 1 }, { y: -1, h: 1 }]) {
+      const c = { x: it.x + (d.x || 0), y: it.y + (d.y || 0), w: it.w + (d.w || 0), h: it.h + (d.h || 0) };
+      if (free(c)) { Object.assign(it, c); more = true; }
+    }
+  }
+})));
+
+// the look
+for (const name in THEMES) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.textContent = name; b.style.borderLeftColor = THEMES[name].col || LOOK.col;
+  b.addEventListener('click', () => edit(() => { cfg.look = Object.assign({}, LOOK, THEMES[name]); }));
+  $('themes').append(b);
+}
+for (const [id, k] of [['lCol', 'col'], ['lAcc', 'acc'], ['lBg', 'bg'], ['lPbg', 'pbg']]) $(id).addEventListener('input', () => tweak(() => { cfg.look[k] = $(id).value; }));
+$('lRound').addEventListener('input', () => tweak(() => { cfg.look.round = Number($('lRound').value); }));
+$('lScan').addEventListener('change', () => edit(() => { cfg.look.scan = $('lScan').checked; }));
+$('lMotion').addEventListener('change', () => edit(() => { cfg.look.motion = $('lMotion').checked; }));
+for (const seg of document.querySelectorAll('[data-look]')) seg.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (b) edit(() => { cfg.look[seg.dataset.look] = typeof LOOK[seg.dataset.look] === 'number' ? Number(b.dataset.v) : b.dataset.v; });
+});
+const mode = lookUp => { $('mPages').classList.toggle('on', !lookUp); $('mLook').classList.toggle('on', lookUp); $('paneP').hidden = lookUp; $('paneL').hidden = !lookUp; };
+$('mPages').addEventListener('click', () => mode(false));
+$('mLook').addEventListener('click', () => mode(true));
+
+// the bar along the top
+$('undo').addEventListener('click', () => {
+  const last = past.pop();
+  if (!last) return;
+  const was = JSON.parse(last);
+  cfg = was.cfg; sel = was.sel; picked = null; softAt = 0;
+  $('undo').disabled = !past.length;
+  changed();
+});
+$('reset').addEventListener('click', () => {
+  if (!confirm('Put the display back to how it came? Your own pages and look are removed. (Undo brings them back while this window stays open.)')) return;
+  edit(() => { cfg = fresh(); sel = 'all'; picked = null; });
+});
+$('demo').addEventListener('click', () => { const on = $('demo').classList.toggle('on'), w = view.contentWindow; if (w && w.setDemo) w.setDemo(on); });
+$('grid').addEventListener('click', () => { over.classList.toggle('grid', $('grid').classList.toggle('on')); });
+const turn = up => { upright = up; picked = null; $('land').classList.toggle('on', !up); $('port').classList.toggle('on', up); push(); render(); setTimeout(() => { push(); boxes(); }, 150); };
+$('land').addEventListener('click', () => turn(false));
+$('port').addEventListener('click', () => turn(true));
+addEventListener('resize', boxes);
+
+// ---- Start: link to the app with the code in the address, read the saved layout, then load the display
+(async () => {
+  const stop = text => { $('gate').textContent = text; };
+  if (!code) return stop('Open this window with the "Customize the display" button in DCS Live Map.');
+  let r = null;
+  try { r = await fetch('/pair', { method: 'POST', body: code }); } catch (e) { }
+  if (!r || !r.ok) return stop('Could not link to DCS Live Map. Close this window and open it again with the "Customize the display" button.');
+  let wasJson = null, hadDupes = false;
+  try { wasJson = await (await fetch('/config')).json(); cfg = tidy(wasJson); hadDupes = Array.isArray(wasJson.tabs) && wasJson.tabs.length !== cfg.tabs.length; } catch (e) { cfg = fresh(); }
+  sel = cfg.tabs[0].id;
+  view.addEventListener('load', () => {
+    ready = true;
+    $('gate').hidden = true;
+    savedAs = JSON.stringify(cfg); // folding old duplicate pages counts as a change to save
+    needSave = hadDupes;
+    push(); render(); save();
+    setTimeout(boxes, 300);
+  });
+  fit();
+  view.src = '/?design=1#' + encodeURIComponent(code);
+})();
+</script>
+</body>
+</html>

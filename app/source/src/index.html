@@ -231,18 +231,25 @@ body.night { --lab: #1f8f58; }
   box-shadow: 0 0 0 100vmax #26292d, inset 0 0 0 2px #000, inset 0 0 16px rgba(0, 0, 0, .7); }
 .keys { position: fixed; z-index: 7; display: flex; justify-content: space-around; pointer-events: none; }
 .keys.left, .keys.right { top: calc(var(--b) + 46px); bottom: calc(var(--b) + 46px); flex-direction: column; }
-.keys.left { left: calc(var(--b) + 6px); align-items: flex-start; }
-.keys.right { right: calc(var(--b) + 6px); align-items: flex-end; }
+/* Each button reaches from the edge of the screen to its label, so the grey key itself is what you press. */
+.keys { --in: calc(var(--b) + 6px); --px: 7px; --py: 5px; }
+.keys.left { left: 0; align-items: flex-start; }
+.keys.right { right: 0; align-items: flex-end; }
+.keys.left button { padding-left: calc(var(--in) + var(--px)); background-position: var(--in) 0; }
+.keys.right button { padding-right: calc(var(--in) + var(--px)); background-size: calc(100% - var(--in)) 100%; }
+.keys.top button { padding-top: calc(var(--in) + var(--py)); background-position: 0 var(--in); }
+.keys.bottom button { padding-bottom: calc(var(--in) + var(--py)); background-size: 100% calc(100% - var(--in)); }
 .keys.top, .keys.bottom { left: calc(var(--b) + 60px); right: calc(var(--b) + 60px); }
-.keys.top { top: calc(var(--b) + 6px); }
-.keys.bottom { bottom: calc(var(--b) + 6px); }
+.keys.top { top: 0; }
+.keys.bottom { bottom: 0; }
 #tabs { display: contents; }
 .keys button {
-  pointer-events: auto; position: relative; min-height: 0; padding: 5px 7px; border: 0; border-radius: 3px; background: none;
+  pointer-events: auto; position: relative; min-height: 0; padding: var(--py) var(--px); border: 0; border-radius: 3px; background: none no-repeat;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent; cursor: pointer;
   font: 700 14px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .08em; white-space: nowrap;
   color: var(--lab); text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 2px #000;
 }
-.keys button[aria-pressed="true"] { background: var(--lab); color: #021108; text-shadow: none; }
+.keys button[aria-pressed="true"] { background-image: linear-gradient(var(--lab), var(--lab)); color: #021108; text-shadow: none; } /* the lit part is the label only */
 .keys button::before { /* the key */
   content: ''; position: absolute; border: 1px solid #101214; border-radius: 7px; background: linear-gradient(#9299a0, #5b6167);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4), inset 0 -2px 0 rgba(0, 0, 0, .25), 0 2px 3px rgba(0, 0, 0, .7);
@@ -250,12 +257,12 @@ body.night { --lab: #1f8f58; }
 .keys button:active::before { background: linear-gradient(#6a7076, #474c51); box-shadow: inset 0 2px 3px rgba(0, 0, 0, .5); }
 .keys button::after { content: ''; position: absolute; inset: -9px; } /* easier to hit */
 .keys.left button::before, .keys.right button::before { top: 50%; margin-top: -24px; height: 48px; width: calc(var(--b) - 16px); }
-.keys.left button::before { left: calc(2px - var(--b)); }
-.keys.right button::before { right: calc(2px - var(--b)); }
+.keys.left button::before { left: 8px; }
+.keys.right button::before { right: 8px; }
 .keys.top button::before, .keys.bottom button::before { left: 50%; margin-left: -29px; width: 58px; height: calc(var(--b) - 16px); }
-.keys.top button::before { top: calc(2px - var(--b)); }
-.keys.bottom button::before { bottom: calc(2px - var(--b)); }
-.keys button[hidden], body.page .keys.map button { display: block !important; color: transparent; background: none; text-shadow: none; pointer-events: none; }
+.keys.top button::before { top: 8px; }
+.keys.bottom button::before { bottom: 8px; }
+.keys button[hidden], body.page .keys.map button { display: block !important; color: transparent; background-image: none; text-shadow: none; pointer-events: none; }
 .keys button:disabled { opacity: 1; color: #5c6b64; }
 #top { left: calc(var(--b) + 104px); top: calc(var(--b) + 40px); max-width: calc(100% - 2 * var(--b) - 208px); }
 #measure { left: calc(var(--b) + 104px); bottom: calc(var(--b) + 40px); max-width: calc(100% - 2 * var(--b) - 208px); }
@@ -273,7 +280,27 @@ body.night { --lab: #1f8f58; }
 #sysPages.all #stations { padding-top: 6px; margin-top: 2px; }
 /* One display, not cards: regions share hairlines and the page fills the glass. Flight instruments in the middle,
    engine and hydraulics on the left, fuel and configuration on the right, stores along the bottom. */
-.mfd { background: #020403; border-radius: 12px; border-color: var(--line); }
+.mfd { background: var(--pbg, #020403); border-radius: var(--rad, 12px); border-color: var(--line); }
+/* The look chosen in the designer */
+#extras { display: none; } #sysPages.cust #extras { display: contents; }
+.xtra { flex-direction: column; padding: 6px 12px; } #sysBody .xtra h2 { margin: 0 0 2px; white-space: nowrap; }
+.xv { flex: 1; display: flex; align-items: center; justify-content: center; font-size: 40px; font-weight: 700; line-height: 1; color: var(--g); white-space: nowrap; }
+.xtra.txt .xv { font-size: 28px; letter-spacing: .12em; }
+#sysPages .nt > h2 { display: none; }
+body.bx-none #sys .mfd { border-color: transparent; background: none; }
+body.bx-bold #sys .mfd { border-color: var(--dim); border-width: 2px; }
+body.glow1 #sys dd, body.glow1 #sys .strip b, body.glow1 .xv, body.glow1 #ded, body.glow1 .ded { text-shadow: 0 0 7px currentColor; }
+body.glow2 #sys dd, body.glow2 #sys .strip b, body.glow2 .xv, body.glow2 #ded, body.glow2 .ded, body.glow2 #sysBody h2 { text-shadow: 0 0 5px currentColor, 0 0 16px currentColor; }
+body.glow2 #sys .mfd { box-shadow: inset 0 0 22px -8px var(--dim); }
+body.fr-dark #bezel { box-shadow: 0 0 0 100vmax #0b0c0e, inset 0 0 0 2px #000, inset 0 0 16px rgba(0, 0, 0, .7); }
+body.fr-dark .keys button::before { background: linear-gradient(#3b4046, #22262a); border-color: #000; }
+body.fr-slim { --b: 12px; } body.fr-slim .keys button::before { display: none; }
+body.sans #sys { font-family: -apple-system, "Segoe UI", system-ui, sans-serif; }
+body.scan #sys::after { content: ''; position: absolute; inset: 0; z-index: 60; pointer-events: none; background: repeating-linear-gradient(rgba(0, 0, 0, 0) 0 2px, rgba(0, 0, 0, .28) 2px 3px); }
+@keyframes pgIn { from { opacity: 0; filter: brightness(2.2); } to { opacity: 1; filter: none; } }
+body.motion #sysPages.swap .mfd { animation: pgIn .4s ease-out both; }
+@keyframes warnPulse { 50% { opacity: .35; } }
+body.motion #sys .tiles div.alert dd { animation: warnPulse 1s steps(2, jump-none) infinite; }
 /* Fuel diagram and hydraulic scales */
 .hull { fill: #070c0a; stroke: #2a3a33; stroke-width: 1.5; stroke-dasharray: 5 4; }
 .tank { fill: #101a16; stroke: none; }
@@ -432,12 +459,126 @@ body.night { --lab: #1f8f58; }
   #sysPages.all .tube { height: 70px; }
   #sysPages.all .config dd { font-size: 22px; }
 }
+/* The F-16's DED: five lines of 24 characters, each field where the jet puts it. Shown only for the F-16. */
+#dedBox { display: none; }
+#sysPages.hasded #dedBox { display: flex; flex-direction: column; }
+.dedWrap { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; }
+#ded, .ded { margin: 0; font: 600 20px/1.25 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .07em; color: #b9f23c; background: #060b02; border: 1px solid #2a3f12; border-radius: 6px; padding: 8px 12px; white-space: pre; }
+#ded b, .ded b { background: #b9f23c; color: #060b02; font-weight: 600; }
+#ded.off, .ded.off { color: #4f6230; }
+#pageDed > section { display: flex; flex-direction: column; height: 100%; box-sizing: border-box; }
+/* The C-130J's CNI-MU: its screen (14 lines, every item where the aircraft puts it) with the six keys either side, and its keyboard. */
+#pageCni > section { display: flex; flex-direction: column; height: 100%; box-sizing: border-box; }
+/* The faceplate keeps the real unit's colours whatever colour the display is set to: blue-grey plate, dark blue keys, white legends. */
+#pageCni #cniBox { background: linear-gradient(#333d50, #262e3d); border-color: #4a566c; padding: 8px 14px 10px; }
+#cniTop { display: flex; align-items: center; gap: 10px; min-height: 36px; margin-bottom: 4px; }
+#sysBody #cniTop h2 { flex: none; margin: 0; gap: 10px; color: #b7c1d0; }
+#sysBody #cniTop h2 small { color: #8693a8; }
+#cniMsg { flex: 1; margin: 0; text-align: center; font-size: 13px; letter-spacing: .08em; color: var(--amber); }
+#cniUnits { display: flex; gap: 6px; }
+#cniUnits button { font: inherit; font-size: 12px; letter-spacing: .1em; min-height: 32px; padding: 0 12px; background: #1a2334; border: 1px solid #0c111b; border-radius: 6px; color: #aab5c6; cursor: pointer; touch-action: manipulation; }
+#cniUnits button[aria-pressed="true"] { color: #06110a; background: #3ce882; border-color: #3ce882; }
+#cniMain { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 16px; }
+#cniScr { width: 100%; height: 100%; min-width: 0; min-height: 0; user-select: none; -webkit-user-select: none; }
+#cniScr .glassy { fill: #0a0703; stroke: #0b0f17; stroke-width: 2; }
+#cniScr text { font: 700 15px ui-monospace, Menlo, Consolas, monospace; fill: #3ce882; text-anchor: middle; }
+#cniScr text.sm { font-size: 11.5px; }
+#cniScr text.inv { fill: #0a0703; }
+#cniScr text.q { fill: #ffc857; }
+#cniScr text.off { fill: #2a7a4c; }
+#cniScr .box { fill: #3ce882; }
+#cniScr .box.q { fill: #ffc857; }
+/* With a picture of the real unit (cni.webp): the picture is the page. The live text is drawn over its screen and its keys are the tap zones.
+   Upright the whole unit shows; sideways its screen and its keyboard sit side by side, so both stay large. */
+#cniMain[hidden], #cniReal[hidden] { display: none; }
+#pageCni #cniBox.photo { background: #07090c; border-color: #1c222c; }
+#cniReal { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 10px; }
+.cniP { width: 100%; height: 100%; min-width: 0; min-height: 0; user-select: none; -webkit-user-select: none; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.cniP.whole { display: none; }
+.cniP text { font: 700 39px ui-monospace, Menlo, Consolas, monospace; fill: #3df08a; text-anchor: middle; }
+.cniP text.sm { font-size: 30px; }
+.cniP text.inv { fill: #000; }
+.cniP text.q { fill: #ffc857; }
+.cniP text.off { fill: #2a8a55; }
+.cniP .box { fill: #3df08a; }
+.cniP .box.q { fill: #ffc857; }
+.cniP .pz { fill: #fff; fill-opacity: 0; cursor: pointer; }
+/* The EXEC lamp: dark when off, bright green when the cockpit's is lit */
+.cniP .plamp { fill: #000; fill-opacity: .55; pointer-events: none; }
+.cniP.lit .plamp { fill: #8dff5a; fill-opacity: .95; stroke: #b9ff9a; stroke-opacity: .55; stroke-width: 7; }
+#cniFn .lamp.lit { background: #8dff5a; box-shadow: 0 0 8px #8dff5a; }
+@media (max-aspect-ratio: 5/4) { #cniReal { display: flex; } .cniP.whole { display: block; } .cniP.scr, .cniP.pad { display: none; } }
+#cniScr .lsk { fill: #1a2334; stroke: #0c111b; stroke-width: 1.2; cursor: pointer; }
+#cniScr .lskMark { stroke: #fff; stroke-width: 1.6; pointer-events: none; }
+/* The keyboard, laid out as on the unit: two rows of function keys with EXEC at their right; then LEGS, MARK, PREV and NEXT
+   above the round number keys on the left, and the letters in fives on the right. */
+#cniPad { min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 2fr) minmax(0, 6fr); gap: 10px; }
+#cniFn { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(0, .55fr); grid-template-rows: repeat(4, minmax(0, 1fr)); gap: 0 8px; min-height: 0; }
+#cniFn button { margin: 4px 0; }
+#cniFn .lamp { grid-column: 6; grid-row: 1; align-self: center; justify-self: center; width: 70%; height: 42%; border-radius: 4px; background: #24452d; border: 1px solid #0c111b; }
+#cniLow { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 5fr); gap: 14px; min-height: 0; }
+#cniLeft { display: grid; grid-template-rows: minmax(0, 2fr) minmax(0, 4fr); gap: 8px; min-height: 0; }
+#cniNav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 8px 10px; min-height: 0; }
+#cniNum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(4, minmax(0, 1fr)); gap: 8px 6px; min-height: 0; }
+#cniAbc { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-template-rows: repeat(6, minmax(0, 1fr)); gap: 8px; min-height: 0; }
+#cniPad button { font: 700 21px "Helvetica Neue", Arial, sans-serif; min-width: 0; min-height: 0; padding: 0 2px; background: linear-gradient(#222c40, #161e2d); border: 1px solid #0b0f17; border-radius: 7px;
+  box-shadow: inset 0 1px 0 #47546d, 0 2px 0 #0b0f17; color: #fff; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; white-space: pre-line; }
+#cniPad button.wide { font: 700 12px/1.08 "Arial Narrow", "Helvetica Neue", Arial, sans-serif; letter-spacing: .02em; }
+#cniAbc button.wide { font-size: 15px; }
+#cniNum button { border-radius: 999px; height: 100%; aspect-ratio: 1; max-width: 100%; justify-self: center; font-size: 23px; white-space: nowrap; }
+#cniPad button.exec { grid-column: 6; grid-row: 2 / 5; margin: 0 0 4px; writing-mode: vertical-rl; text-orientation: upright; letter-spacing: -.12em; font-size: 11px; padding: 0; }
+#cniNote { margin: 4px 0 0; font-size: 11px; letter-spacing: .04em; color: #aab5c6; min-height: 14px; }
+/* Held upright: the screen above the keyboard, as on the unit itself. */
+@media (max-aspect-ratio: 5/4) {
+  #cniMain { display: flex; flex-direction: column; gap: 12px; }
+  #cniScr { flex: 0 1 auto; height: auto; max-height: 50%; aspect-ratio: 330 / 248; }
+  #cniPad { flex: 1 1 0; }
+}
+@media (max-height: 559px) { #cniMain { display: block; } #cniScr { height: auto; max-height: none; } #cniPad { height: 440px; margin-top: 10px; } }
+#dedBig { font-size: min(calc((100vw - 2 * var(--b) - 110px) / 16.6), calc((100vh - 2 * var(--b) - 190px) / 6.6)); padding: .35em .6em; border-radius: 10px; }
+@media (min-height: 560px) {
+  #sysPages.hasded:not(.all) #pageFlt { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) auto; }
+  #sysPages:not(.all) #ded { font-size: 38px; padding: 10px 18px; }
+}
+@media (min-height: 560px) and (min-aspect-ratio: 5/4) {
+  #sysPages.hasded:not(.all) #pageFlt { grid-template-rows: minmax(0, 1fr) auto; }
+  #sysPages.hasded:not(.all) #dedBox { grid-column: 1 / -1; }
+  #sysPages:not(.all) #ded { font-size: 32px; padding: 6px 18px; }
+}
+@media (min-width: 700px) and (min-height: 560px) {
+  #sysPages.all #dedBox { grid-area: ded; }
+  #sysPages.all.hasded { grid-template-rows: minmax(0, 1fr) minmax(0, .5fr) minmax(0, .5fr) auto auto; grid-template-areas: "eng adi fuel" "hyd hsi ded" "hyd hsi cfg" "grp grp grp" "stn stn exp"; }
+  #sysPages.all #dedBox { padding: 5px 6px; } #sysPages.all #dedBox h2 { display: none; }
+  #sysPages.all #ded { font-size: 17px; line-height: 1.16; padding: 2px 8px; letter-spacing: .04em; }
+  #sysPages.all.hasded .config dd { font-size: 19px; }
+  #sysPages.all.hasded .config .wide dd { font-size: 14px; } #sysPages.all.hasded .config .wide dt { display: none; } #sysPages.all.hasded #pit > section:nth-child(4) { padding: 5px 14px; }
+}
+@media (min-width: 700px) and (min-height: 560px) and (max-aspect-ratio: 5/4) {
+  #sysPages.all.hasded { grid-template-rows: minmax(0, 1.15fr) minmax(0, 1.1fr) minmax(0, .95fr) auto auto auto auto; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: minmax(0, 1.15fr) minmax(0, 1.1fr) minmax(0, .95fr) auto auto auto; grid-template-areas: "adi adi adi adi" "hsi hsi fuel fuel" "eng eng hyd hyd" "ded ded cfg exp" "grp grp grp grp" "stn stn stn stn"; }
+  #sysPages.all #ded { font-size: 19px; line-height: 1.2; } #sysPages.all.hasded .config { gap: 4px 6px; } #sysPages.all.hasded .config dd { font-size: 17px; } #sysPages.all.hasded #pageSms .config dd { font-size: 20px; }
+}
+/* A page made in the designer: every panel is put in its own box by the script, laid out at a fixed working size and
+   scaled to fit, so the same panel works small or large and held either way. */
+#sysPages.all.cust { display: block; position: relative; height: calc(100% - 14px); margin: 8px 0 6px; }
+#sysPages.all.cust #sysGroups { background: var(--pbg, #020403); border: 1px solid var(--line); border-radius: var(--rad, 12px); padding: 0 12px 8px; }
+@media (min-width: 700px) and (min-height: 560px) and (max-aspect-ratio: 5/4) { /* the panels keep one working layout, whichever way the screen is held */
+  #sysPages.all.cust .pfd:not(.nav) { grid-template-columns: minmax(118px, .55fr) minmax(0, 1.6fr) minmax(76px, .5fr); }
+  #sysPages.all.cust .pfd.nav { grid-template-columns: minmax(0, 1.25fr) minmax(140px, .9fr); }
+  #sysPages.all.cust .pfd:not(.nav) .rows dd { font-size: 17px; }
+  #sysPages.all.cust .pfd.nav .rows dd { font-size: 16px; }
+  #sysPages.all.cust .pfd.nav .rows dt { font-size: 12px; }
+  #sysPages.all.cust .pfd:not(.nav) .rows:first-child { gap: 6px 8px; }
+  #sysPages.all.cust .tube { height: 96px; }
+  #sysPages.all.cust .config dd { font-size: 24px; }
+  #sysPages.all.cust #ded { font-size: 17px; line-height: 1.16; }
+}
 #credit { right: calc(var(--b) + 4px); bottom: calc(var(--b) + 2px); background: none; font-size: 10px; opacity: .7; }
 #sys, #book { inset: var(--b); z-index: 5; padding-top: 34px; }
 #sysBar, #bookBar { padding: 4px 16px 6px; }
 @media (max-width: 700px), (max-height: 560px) {
   :root { --b: 40px; }
-  .keys button { font-size: 11px; padding: 4px; letter-spacing: .03em; }
+  .keys { --px: 4px; --py: 4px; }
+  .keys button { font-size: 11px; letter-spacing: .03em; }
   .keys.top, .keys.bottom { left: calc(var(--b) + 30px); right: calc(var(--b) + 30px); }
   .keys.top button::before, .keys.bottom button::before { width: 44px; margin-left: -22px; }
   .keys.left button::before, .keys.right button::before { height: 40px; margin-top: -20px; }
@@ -468,7 +609,7 @@ body.night { --lab: #1f8f58; }
 <div id="bezel"></div>
 <div class="keys top">
   <button id="sysShut" type="button" aria-pressed="true" aria-label="Map page">MAP</button>
-  <span id="tabs"><button type="button" data-tab="all" aria-pressed="false">ALL</button><button type="button" data-tab="sys" aria-pressed="false">SYS</button><button type="button" data-tab="flt" aria-pressed="false">FLT</button><button type="button" data-tab="sms" aria-pressed="false">SMS</button></span>
+  <span id="tabs"><button type="button" data-tab="all" aria-pressed="false">ALL</button><button type="button" data-tab="sys" aria-pressed="false">SYS</button><button type="button" data-tab="flt" aria-pressed="false">FLT</button><button type="button" data-tab="sms" aria-pressed="false">SMS</button><button type="button" data-tab="ded" aria-pressed="false">DED</button><button type="button" data-tab="cni" aria-pressed="false">CNI</button></span>
 </div>
 <div class="keys left map">
   <button id="in" type="button" aria-label="Zoom in">ZOOM +</button>
@@ -557,12 +698,29 @@ body.night { --lab: #1f8f58; }
         <dl class="rows"><div><dt>STPT</dt><dd id="nStpt"></dd></div><div><dt>BRG / RNG</dt><dd id="nBrg"></dd></div><div><dt>ETE</dt><dd id="nEte"></dd></div><div><dt>BULLSEYE</dt><dd id="nBull"></dd></div><div class="cy"><dt>WIND</dt><dd id="nWind"></dd></div></dl>
       </div>
     </section>
+    <section class="mfd" id="dedBox"><h2>DED</h2><div class="dedWrap"><pre id="ded" aria-label="Data entry display"></pre></div></section>
+   </div>
+   <div id="pageDed" class="glass" hidden>
+    <section class="mfd"><h2>DED <small>DATA ENTRY DISPLAY</small></h2><div class="dedWrap"><pre id="dedBig" class="ded" aria-label="Data entry display, large"></pre></div></section>
+   </div>
+   <div id="pageCni" class="glass" hidden>
+    <section class="mfd" id="cniBox">
+      <div id="cniTop"><h2>CNI-MU <small>C-130J</small></h2><p id="cniMsg" role="status"></p>
+        <span id="cniUnits"><button type="button" data-u="0" aria-pressed="true">PILOT</button><button type="button" data-u="1" aria-pressed="false">COPILOT</button><button type="button" data-u="2" aria-pressed="false">AUG</button></span></div>
+      <div id="cniMain">
+        <svg id="cniScr" viewBox="0 0 330 248" role="img" aria-label="CNI-MU screen"><rect class="glassy" x="34" y="4" width="262" height="240" rx="6"/><g id="cniLsk"></g><g id="cniText"></g></svg>
+        <div id="cniPad"><div id="cniFn"></div><div id="cniLow"><div id="cniLeft"><div id="cniNav"></div><div id="cniNum"></div></div><div id="cniAbc"></div></div></div>
+      </div>
+      <div id="cniReal" hidden></div>
+      <p id="cniNote"></p>
+    </section>
    </div>
    <div id="pageSms" class="glass" hidden>
     <section class="mfd full"><h2>Stations</h2><p id="noStores" class="off" hidden></p><svg id="jetFront" viewBox="0 0 600 150" role="img" aria-label="Aircraft from the front"></svg><div id="stations"></div></section>
     <section class="mfd"><h2>Expendables</h2><dl class="config"><div><dt>CHAFF</dt><dd id="xChaff"></dd></div><div><dt>FLARE</dt><dd id="xFlare"></dd></div><div><dt>GUN</dt><dd id="xGun"></dd></div></dl></section>
     <section class="mfd"><h2>Loadout</h2><dl id="loadList" class="rows"></dl></section>
    </div>
+   <div id="extras"></div>
    <div id="pageSys">
     <div id="pit" hidden>
       <section class="mfd"><h2 id="engTitle">Engine</h2>
@@ -1104,7 +1262,7 @@ function drawCompass(grid) {
   const lat = shown && own ? shown.lat : view.lat;
   const nmPerPx = 40075016.686 * Math.cos(lat * RAD) / size(view.zoom) / 1852;
   const most = Math.max(80, Math.min(W / 2 - 200, H / 2 - 150)) /* keeps the card inside the glass, clear of the key labels */, range = [...RANGES].reverse().find(r => r <= most * nmPerPx) || RANGES[0], R = range / nmPerPx;
-  const green = show.night ? '#1f8f58' : '#37e08a', a0 = rot() + (own && own.mag != null ? own.hdg + grid - own.mag : 0); // screen angle of magnetic north
+  const green = show.night ? '#1f8f58' : themeG, a0 = rot() + (own && own.mag != null ? own.hdg + grid - own.mag : 0); // screen angle of magnetic north
   const at = (deg, r) => { const a = a0 + deg * RAD; return { x: c.x + r * Math.sin(a), y: c.y - r * Math.cos(a) }; };
   const stroke = (path, color, width, dash) => {
     ctx.setLineDash(dash || []); ctx.lineJoin = 'round';
@@ -1438,6 +1596,30 @@ function flight(s) {
   setText('nWind', s.ws == null || s.wd == null ? dash : !windy ? 'CALM' : deg3(compass(s.wd / RAD)) + ' / ' + Math.round(s.ws * 1.943844) + ' KT');
 }
 
+// ---- The F-16's DED. The DCS script sends five lines of 24 characters with each field already in its place, plus a
+// mask of which characters are highlighted. In the DED's font a small "a" is the up/down arrows and a small "o" the degree sign.
+function ded(s) {
+  const on = !!s.f16;
+  $('sysPages').classList.toggle('hasded', on && !custom && (pgKind === 'all' ? cfg.dedAll : cfg.dedFlt));
+  const d = on && s.ded && Array.isArray(s.ded.l) ? s.ded : null;
+  const lines = d ? d.l : on ? ['', '', '      NO DED DATA', '', ''] : ['', '  THE DED IS SHOWN FOR', '      THE F-16 ONLY', '', ''], marks = d && d.i || [];
+  const key = lines.join('\n') + '|' + marks.join('');
+  if ($('ded').dataset.key === key) return;
+  $('ded').dataset.key = key;
+  $('ded').classList.toggle('off', !d); $('dedBig').classList.toggle('off', !d);
+  const glyph = ch => ch === 'a' ? '\u2195' : ch === 'o' ? '\u00b0' : ch === '&' ? '&amp;' : ch === '<' ? '&lt;' : ch === '>' ? '&gt;' : ch;
+  $('dedBig').innerHTML = $('ded').innerHTML = [0, 1, 2, 3, 4].map(n => {
+    const text = String(lines[n] || '').padEnd(24).slice(0, 24), mark = String(marks[n] || '');
+    let out = '', lit = false;
+    for (let c = 0; c < 24; c++) {
+      const now = mark[c] === '1';
+      if (now !== lit) { out += now ? '<b>' : '</b>'; lit = now; }
+      out += glyph(text[c]);
+    }
+    return out + (lit ? '</b>' : '');
+  }).join('\n');
+}
+
 // ---- SMS tab: what hangs on each station, and what is left to shoot or drop.
 // The jet seen from the front, above the station row: single tail and one intake, or the Hornet's twin tails and intakes.
 // The wingtips sit over the first and last of nine equal columns, so each pylon line lands on its station box below.
@@ -1489,14 +1671,163 @@ function loadout(s, live) {
   setText('xGun', !s.stores || s.stores.gun == null ? '--' : String(s.stores.gun));
 }
 let tab = innerHeight > innerWidth ? 'sys' : 'all'; // held upright, start on the big systems page; ALL shows every panel on one page; the others show one group larger
-function showTab(name) {
-  tab = name;
-  for (const id of ['pageSys', 'pageFlt', 'pageSms']) $(id).hidden = tab !== 'all' && id.slice(4).toLowerCase() !== tab;
-  $('sysPages').classList.toggle('all', tab === 'all');
+let pgKind = tab, custom = false; // pgKind: which built-in page's panels are filled in. A page made in the designer fills them all, like ALL
+// ---- The layout made in the designer on the PC: the pages and their order, the panels on each page made there and where
+// they sit, the page that opens first, the colour. It arrives when the page connects and again whenever it is changed.
+const DESIGN = /[?&]design=1/.test(location.search); // shown inside the designer, which hands the layout over itself
+const STD = ['all', 'sys', 'flt', 'sms', 'ded', 'cni'], GRID = 24;
+// Each panel that can be placed: where it is in this page, and the smallest size (px) its contents fit in. A placed
+// panel is laid out at that size or larger and then scaled to its box, so it fits whatever size it is given.
+var PANELS = {
+  adi: ['#pageFlt > section:nth-child(1)', 380, 235], hsi: ['#pageFlt > section:nth-child(2)', 380, 235], ded: ['#dedBox', 312, 118],
+  eng: ['#pit > section:nth-child(1)', 340, 235], fuel: ['#pit > section:nth-child(2)', 316, 235], hyd: ['#pit > section:nth-child(3)', 340, 235],
+  cfg: ['#pit > section:nth-child(4)', 316, 150], grp: ['#sysGroups', 700, 120], stn: ['#pageSms > section:nth-child(1)', 720, 150],
+  exp: ['#pageSms > section:nth-child(2)', 316, 150], load: ['#pageSms > section:nth-child(3)', 316, 235] };
+const PANEL_EL = {};
+for (const id in PANELS) PANEL_EL[id] = document.querySelector(PANELS[id][0]);
+const stdTabs = () => STD.map(id => ({ id, std: id, name: id.toUpperCase(), on: true, items: null }));
+let cfg = { start: 'map', dedFlt: true, dedAll: true, tabs: stdTabs() }, cfgSeen = false; // applyCfg, below, fills in the rest
+const COLORS = { green: ['#37e08a', '#2c8f5c', '#1c5236'], amber: ['#ffb627', '#a87412', '#5a3f0c'], cyan: ['#5fd9ea', '#2f8a96', '#1b4f57'], white: ['#e6ebe8', '#8d9692', '#454b48'] };
+let themeG = COLORS.green[0];
+// Panels there can be several of: one value in large figures, a clock, a line of your own text. [working width, height]
+const EXTRA = { val: [190, 84], clk: [200, 84], txt: [240, 60] };
+// What a value panel can show: its title, and the place on the standard panels the figure is read from.
+const FIELDS = { ias: ['IAS', 'pIas'], tas: ['TAS', 'pTas'], mach: ['MACH', 'pMach'], alt: ['ALT', 'pAlt'], ralt: ['RALT', 'pRalt'], vvi: ['VVI', 'pVvi'], hdg: ['HDG', 'hsiHdg'],
+  aoa: ['AOA', 'pAoa'], g: ['G', 'pG'], maxg: ['MAX G', 'pMaxG'], stpt: ['STPT', 'nStpt'], brg: ['BRG / RNG', 'nBrg'], ete: ['ETE', 'nEte'], bull: ['BULLSEYE', 'nBull'], wind: ['WIND', 'nWind'],
+  fuel: ['FUEL', 'fTot'], fint: ['INTERNAL', 'fInt'], fext: ['EXTERNAL', 'fExt'], endu: ['ENDURANCE', 'fEnd'], ff: ['FUEL FLOW', 'ff'], gear: ['GEAR', 'cGear'], flaps: ['FLAPS', 'cFlaps'], brake: ['SPD BRK', 'cBrake'],
+  chaff: ['CHAFF', 'xChaff'], flare: ['FLARE', 'xFlare'], gun: ['GUN', 'xGun'], cabin: ['CABIN ALT', 'cabin'] };
+const HEX = /^#[0-9a-f]{6}$/i, hex = (v, d) => HEX.test(v) ? v : d, oneOf = (v, list) => list.includes(v) ? v : list[0];
+const shade = (c, k) => '#' + [1, 3, 5].map(i => Math.round(parseInt(c.slice(i, i + 2), 16) * k).toString(16).padStart(2, '0')).join('');
+function cleanCfg(m) { // only what this page understands gets through
+  const L = m.look || {}, old = COLORS[m.color];
+  const out = { start: String(m.start || 'map'), dedFlt: m.dedFlt !== false, dedAll: m.dedAll !== false, tabs: [],
+    look: { col: hex(L.col, old ? old[0] : '#37e08a'), acc: hex(L.acc, '#4dd0e1'), bg: hex(L.bg, '#000000'), pbg: hex(L.pbg, '#020403'), glow: oneOf(L.glow, [0, 1, 2]), frame: oneOf(L.frame, ['grey', 'dark', 'slim']),
+      edge: oneOf(L.edge, ['line', 'bold', 'none']), round: Math.max(0, Math.min(24, Number(L.round == null ? 12 : L.round) || 0)), font: oneOf(L.font, ['mono', 'sans']), scan: L.scan === true, motion: L.motion !== false } };
+  const seen = new Set(), whole = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(Number(v)) || 0));
+  for (const t of Array.isArray(m.tabs) ? m.tabs.slice(0, 12) : []) {
+    if (!t || typeof t.id !== 'string' || !/^[a-z0-9]{1,12}$/.test(t.id) || seen.has(t.id)) continue;
+    const std = STD.includes(t.id) && (t.id === 'cni' || !Array.isArray(t.items)) ? t.id : null; // a standard page rearranged in the designer is laid out like one made there
+    seen.add(t.id);
+    const read = list => { // the panels of one layout, inside the grid; the built-in ones once each
+      const items = [];
+      for (const i of list.slice(0, 40)) {
+        if (!i || !(PANELS[i.p] || EXTRA[i.p]) || (PANELS[i.p] && items.some(o => o.p === i.p))) continue;
+        const x = whole(i.x, 0, GRID - 1), y = whole(i.y, 0, GRID - 1);
+        const it = { p: i.p, x, y, w: whole(i.w, 1, GRID - x), h: whole(i.h, 1, GRID - y), nt: i.nt === true, c: hex(i.c, '') };
+        if (i.p === 'val') it.f = FIELDS[i.f] ? i.f : 'ias';
+        if (i.p === 'clk') it.f = i.f === 'zulu' ? 'zulu' : 'local';
+        if (i.p === 'txt') it.s = String(i.s == null ? '' : i.s).slice(0, 24);
+        items.push(it);
+      }
+      return items;
+    };
+    const items = !std && Array.isArray(t.items) ? read(t.items) : [], up = !std && Array.isArray(t.up) ? read(t.up) : null; // up: its own layout for the screen held upright
+    out.tabs.push({ id: t.id, std, name: (String(t.name || '').trim().slice(0, 6) || t.id).toUpperCase(), on: t.on !== false, items: std ? null : items, up });
+  }
+  if (!out.tabs.length) out.tabs = stdTabs();
+  // A layout saved before the CNI page existed gets it too (while there is a key free for it)
+  else if (!seen.has('cni') && out.tabs.length < 12) out.tabs.push({ id: 'cni', std: 'cni', name: 'CNI', on: out.tabs.filter(t => t.on).length < 7, items: null, up: null });
+  return out;
+}
+const tabOf = id => cfg.tabs.find(t => t.id === id);
+function tint(st, c) { // a panel's or the whole display's colour, with its two darker shades
+  if (!c) { for (const p of ['--g', '--dim', '--line']) st.removeProperty(p); return; }
+  st.setProperty('--g', c); st.setProperty('--dim', shade(c, .62)); st.setProperty('--line', shade(c, .36));
+}
+function applyCfg(m) {
+  cfg = cleanCfg(m || {});
+  const L = cfg.look, root = document.documentElement.style, sys = $('sys').style, on = document.body.classList;
+  themeG = L.col;
+  tint(sys, L.col); sys.setProperty('--c', L.acc); sys.setProperty('--pbg', L.pbg); sys.background = L.bg;
+  root.setProperty('--lab', L.col); root.setProperty('--rad', L.round + 'px');
+  on.toggle('glow1', L.glow === 1); on.toggle('glow2', L.glow === 2); on.toggle('fr-dark', L.frame === 'dark'); on.toggle('fr-slim', L.frame === 'slim');
+  on.toggle('bx-none', L.edge === 'none'); on.toggle('bx-bold', L.edge === 'bold'); on.toggle('sans', L.font === 'sans'); on.toggle('scan', L.scan); on.toggle('motion', L.motion);
+  const open = cfg.tabs.filter(t => t.on);
+  $('tabs').replaceChildren(...open.map(t => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.dataset.tab = t.id; b.textContent = t.name; b.setAttribute('aria-pressed', 'false');
+    return b;
+  }));
+  if (DESIGN) return;
+  if (open.some(t => t.id === tab)) showTab(tab);
+  else if (open.length) showTab(open[0].id); // the page that was up is gone: go to the first one left
+  else $('sys').hidden = true; // or back to the map
+  if (!cfgSeen) {
+    cfgSeen = true;
+    if (open.some(t => t.id === cfg.start)) { $('sys').hidden = false; $('book').hidden = true; showTab(cfg.start); pageIn(); }
+  }
   dirty = true;
 }
+function designShow(m, id) { // the designer: take this layout and put this page up, whether it is switched on or not
+  applyCfg(m);
+  $('book').hidden = true; $('sys').hidden = id === 'map'; dirty = true;
+  if (id !== 'map') showTab(tabOf(id) ? id : cfg.tabs[0].id);
+}
+function pageIn() { // a page comes up: its panels fade in one after another
+  if (!cfg.look.motion) return;
+  const host = $('sysPages');
+  host.classList.remove('swap'); void host.offsetWidth;
+  [...host.querySelectorAll('.mfd')].filter(e => e.offsetParent).forEach((e, n) => { e.style.animationDelay = Math.min(n, 12) * 35 + 'ms'; });
+  host.classList.add('swap');
+  clearTimeout(pageIn.done); pageIn.done = setTimeout(() => host.classList.remove('swap'), 1300); // never leaves a panel half faded on a slow screen
+}
+// Puts each panel of a designer-made page in its box. Built-in pages keep their own fitted layouts.
+const STYLED = ['position', 'left', 'top', 'width', 'height', 'transform', 'transformOrigin', 'margin', 'boxSizing', 'overflow', 'zIndex'];
+function layPanels() {
+  const host = $('sysPages'), t = tabOf(tab), items = custom && t ? (innerHeight > innerWidth && t.up ? t.up : t.items) : null, W = host.clientWidth, H = host.clientHeight, gap = 4;
+  const put = (el, it, n, dw, dh, display) => {
+    const st = el.style, bw = Math.max(20, it.w / GRID * W - 2 * gap), bh = Math.max(20, it.h / GRID * H - 2 * gap), s = Math.min(bw / dw, bh / dh);
+    st.display = display; st.position = 'absolute'; st.margin = '0'; st.boxSizing = 'border-box'; st.overflow = 'hidden'; st.zIndex = String(n);
+    st.left = it.x / GRID * W + gap + 'px'; st.top = it.y / GRID * H + gap + 'px'; st.width = bw / s + 'px'; st.height = bh / s + 'px';
+    st.transformOrigin = '0 0'; st.transform = 'scale(' + s + ')';
+    el.classList.toggle('nt', it.nt); tint(st, it.c);
+  };
+  for (const id in PANEL_EL) {
+    const el = PANEL_EL[id], n = items ? items.findIndex(i => i.p === id) : -1;
+    if (n >= 0) { put(el, items[n], n, PANELS[id][1], PANELS[id][2], id === 'grp' ? 'block' : 'flex'); continue; }
+    for (const p of STYLED) el.style[p] = '';
+    el.style.display = items ? 'none' : ''; el.classList.remove('nt'); tint(el.style, '');
+  }
+  $('extras').replaceChildren();
+  if (items) items.forEach((it, n) => {
+    if (!EXTRA[it.p]) return;
+    const el = document.createElement('section'), v = document.createElement('div');
+    el.className = 'mfd xtra ' + it.p; v.className = 'xv';
+    if (it.p !== 'txt') { const h = document.createElement('h2'); h.textContent = it.p === 'val' ? FIELDS[it.f][0] : it.f === 'zulu' ? 'ZULU' : 'TIME'; el.append(h); }
+    if (it.p === 'val') v.dataset.f = it.f; else if (it.p === 'clk') v.dataset.clk = it.f; else v.textContent = it.s;
+    el.append(v); $('extras').append(el);
+    put(el, it, n, EXTRA[it.p][0], EXTRA[it.p][1], 'flex');
+  });
+  extrasFill();
+}
+function extrasFill() { // the figures in the value panels and the clocks
+  for (const v of $('extras').querySelectorAll('.xv')) {
+    let s;
+    if (v.dataset.f) s = $(FIELDS[v.dataset.f][1]).textContent || '--';
+    else if (v.dataset.clk) { const d = new Date(); s = v.dataset.clk === 'zulu' ? d.toISOString().slice(11, 19) : d.toTimeString().slice(0, 8); }
+    else continue;
+    if (v.textContent !== s) v.textContent = s;
+  }
+}
+setInterval(() => { if (custom && !$('sys').hidden) extrasFill(); }, 500);
+function showTab(name) {
+  tab = name;
+  const t = tabOf(name);
+  custom = !!(t && !t.std); pgKind = custom ? 'all' : name;
+  $('pageDed').hidden = pgKind !== 'ded';
+  $('pageCni').hidden = pgKind !== 'cni';
+  for (const id of ['pageSys', 'pageFlt', 'pageSms']) $(id).hidden = pgKind !== 'all' && id.slice(4).toLowerCase() !== pgKind;
+  $('sysPages').classList.toggle('all', pgKind === 'all');
+  $('sysPages').classList.toggle('cust', custom);
+  layPanels();
+  dirty = true;
+}
+applyCfg(cfg);
 showTab(tab);
-for (const b of document.querySelectorAll('#tabs button')) b.addEventListener('click', () => { $('sys').hidden = false; $('book').hidden = true; showTab(b.dataset.tab); });
+addEventListener('resize', layPanels);
+$('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { $('sys').hidden = false; $('book').hidden = true; showTab(b.dataset.tab); pageIn(); tellDesigner(b.dataset.tab); } });
+function tellDesigner(id) { if (DESIGN) try { parent.onDisplayTab(id); } catch (e) { } } // a key pressed in the designer's preview: the designer follows
+$('sysShut').addEventListener('click', () => tellDesigner('map'));
 const BLANK = { f16: { lit: [] }, warn: [], stores: { gun: null, now: 0, list: [], st: [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => ({ i, n: null, c: 0 })) } }; // what the pages show with no flight: the F-16 layout, all dashes
 const BLANKS = [['F-16', BLANK], ['F/A-18', Object.assign({}, BLANK, { f16: null, f18: { lit: [] } })], ['C-130J', Object.assign({}, BLANK, { f16: null, c130: {} })]];
 let blankNo = 0; // which empty layout shows while there is no flight
@@ -1511,9 +1842,11 @@ function systems() {
   $('tpl').hidden = !!live; setText('tpl', 'SHOW ' + BLANKS[(blankNo + 1) % BLANKS.length][0]);
   if (!live) setText('sysTitle', $('sysTitle').textContent + ' · ' + BLANKS[blankNo][0] + ' layout');
   const s = live ? sys : BLANKS[blankNo][1];
-  if (tab === 'flt' || tab === 'all') flight(s);
-  if (tab === 'sms' || tab === 'all') loadout(s, live);
-  if (tab === 'flt' || tab === 'sms') return;
+  if (pgKind === 'flt' || pgKind === 'all') flight(s);
+  ded(s);
+  if (pgKind === 'sms' || pgKind === 'all') loadout(s, live);
+  if (pgKind === 'cni') cniDraw();
+  if (pgKind === 'flt' || pgKind === 'sms' || pgKind === 'ded' || pgKind === 'cni') return;
   cockpit(s);
   $('sysPages').classList.toggle('nopit', !(s.f16 || s.f18 || s.c130));
   const own16 = !!(s.f16 || s.f18); // the cockpit panels already cover these two groups
@@ -1620,15 +1953,139 @@ function panels() {
     setText('fromBull', marks.bull && own ? 'Bullseye ' + fromBull(target) : '');
   }
   systems();
+  if (custom) extrasFill();
 }
+
+// ---- The C-130J's CNI-MU. The PC sends, for each of the three units, what its screen shows: a list of
+// [line 0-13, column, 0 left / 1 centre / 2 right, 1 small + 2 inverse + 4 size not known + 8 place not sure, text].
+// A key tapped here goes to the PC, which has DCS press that key in the cockpit.
+let cniData = [null, null, null], cniAt = [0, 0, 0], cniLamps = [0, 0, 0], cniLampsAt = 0, cniUnit = Math.max(0, Math.min(2, Number(localStorage.getItem('cniUnit')) || 0));
+// The keys where the unit has them. (Its brightness rocker is left out: it would only dim the screen in the cockpit.)
+const CNI_FN = [['COMM\nTUNE', 'COMM_TUNE'], ['NAV\nTUNE', 'NAV_TUNE'], ['IFF', 'IFF'], ['NAV\nCTRL', 'NAV_CTRL'], ['MSN', 'MSN'],
+  ['DIR\nINTC', 'DIR'], ['TOLD', 'TOLD'], ['INDX', 'INDEX'], ['MC\nINDX', 'MC_INDX'], ['CAPS', 'CAPS']];
+const CNI_NAV = [['LEGS', 'LEGS'], ['MARK', 'MARK'], ['PREV\nPAGE', 'PREV'], ['NEXT\nPAGE', 'NEXT']];
+const CNI_NUM = [...'123456789'].map(c => [c, 'KBD_' + c]).concat([['\u2022', 'KBD_DOT'], ['0', 'KBD_0'], ['+/\u2212', 'KBD_PLUSMINUS']]);
+const CNI_ABC = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(c => [c, 'KBD_' + c]).concat([['', 'KBD_SPACE', 'Space'], ['DEL', 'DEL'], ['/', 'KBD_SLASH'], ['CLR', 'CLR']]);
+function cniKey(k) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.textContent = k[0]; b.dataset.k = k[1];
+  if (k[2]) { b.title = k[2]; b.setAttribute('aria-label', k[2]); }
+  if (k[0].length > 1 && k[1] !== 'KBD_PLUSMINUS') b.className = 'wide';
+  return b;
+}
+function cniKeys(host, list) { $(host).replaceChildren(...list.map(cniKey)); }
+cniKeys('cniFn', CNI_FN); cniKeys('cniNav', CNI_NAV); cniKeys('cniNum', CNI_NUM); cniKeys('cniAbc', CNI_ABC);
+[...$('cniFn').children].forEach((b, n) => { b.style.gridColumn = String(n % 5 + 1); b.style.gridRow = n < 5 ? '1 / 3' : '3 / 5'; });
+{ const lamp = document.createElement('i'), exec = cniKey(['EXEC', 'EXEC']); lamp.className = 'lamp'; exec.className = 'wide exec'; $('cniFn').append(lamp, exec); }
+// The six keys either side of the screen, level with the six data lines (lines 2, 4, ... 12)
+$('cniLsk').innerHTML = [0, 1, 2, 3, 4, 5].map(n => { const y = 12 + (2 * n + 2) * 16 - 2; return [[2, n + 1], [300, n + 7]].map(([x, k]) =>
+  '<rect class="lsk" data-k="SELECT_' + k + '" x="' + x + '" y="' + y + '" width="28" height="20" rx="4"><title>Line key ' + (k > 6 ? 'R' + (k - 6) : 'L' + k) + '</title></rect>'
+  + '<path class="lskMark" d="M' + (x + 9) + ' ' + (y + 10) + ' h10"/>').join(''); }).join('');
+const cniEsc = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+// Where a character of the screen goes: the middle of column c on line r. One for the drawn screen (10 units a character,
+// 16 a line), one for the picture of the real unit, whose screen is seen a little from the side: its four corners are
+// given for lines 2 and 12, and every place between and beyond follows from them.
+const CNI_DRAWN = { pt: (c, r) => [40 + c * 10, 20 + r * 16], big: 4.5, small: 3.5, box: 7, pad: 1 };
+const CNI_SHOT = { tl: [164.5, 172], tr: [901.5, 172], bl: [164.5, 536], br: [901.5, 536], rowOff: { 0: 7, 1: 6.5, 13: 3 }, big: 13, small: 10, box: 17.5, pad: 3 };
+CNI_SHOT.pt = (c, r) => {
+  const S = CNI_SHOT, u = c / 25.1, v = (r - 2) / 10, mix = (a, b, k) => a + (b - a) * k;
+  return [mix(mix(S.tl[0], S.tr[0], u), mix(S.bl[0], S.br[0], u), v), mix(mix(S.tl[1], S.tr[1], u), mix(S.bl[1], S.br[1], u), v) + (S.rowOff[r] || 0)];
+};
+function cniLine(G, row, col, align, flags, text, cls) { // one text of the screen
+  // Every character gets its own place, so the columns line up the same in every browser whatever font it has.
+  const chars = [...text.replace(/\^/g, '\u00b0')], n = chars.length, small = flags & 1, inv = flags & 2 && !(flags & 4), q = flags & 8;
+  const step = small ? 1.015 : 1, from = align === 0 ? col : align === 2 ? col - n * step : col - n * step / 2; // the small font sits a touch wider apart, as in the aircraft
+  const at = chars.map((c, i) => G.pt(from + (i + .5) * step, row)), a = G.pt(from, row), b = G.pt(from + n * step, row), f = v => v.toFixed(1);
+  return (inv ? '<polygon class="box' + (q ? ' q' : '') + '" points="' + [[a[0] - G.pad, a[1] - G.box], [b[0] + G.pad, b[1] - G.box], [b[0] + G.pad, b[1] + G.box], [a[0] - G.pad, a[1] + G.box]].map(p => f(p[0]) + ',' + f(p[1])).join(' ') + '"/>' : '')
+    + '<text class="' + (small ? 'sm ' : '') + (inv ? 'inv ' : q ? 'q ' : '') + (cls || '') + '" x="' + at.map(p => f(p[0])).join(' ') + '" y="' + at.map(p => f(p[1] + (small ? G.small : G.big))).join(' ') + '">'
+    + cniEsc(chars.join('').replace(/ /g, '\u00a0')) + '</text>';
+}
+// The picture of the unit (1065 x 1476, its screen blank). Each key in it is a tap zone: [key, middle x, middle y, width, height, round].
+const CNI_ZONES = [
+  ...[181, 254, 327, 401, 474, 547].map((y, n) => ['SELECT_' + (n + 1), 63, y, 84, 66]),
+  ...[181, 254, 327, 401, 474, 547].map((y, n) => ['SELECT_' + (n + 7), 1002, y, 84, 66]),
+  ...[['COMM_TUNE', 174, 682], ['NAV_TUNE', 310, 682], ['IFF', 446, 682], ['NAV_CTRL', 582, 682], ['MSN', 717, 682], ['DIR', 174, 775], ['TOLD', 310, 775], ['INDEX', 446, 775], ['MC_INDX', 582, 775], ['CAPS', 717, 775],
+    ['LEGS', 174, 878], ['MARK', 311, 878], ['PREV', 174, 972], ['NEXT', 311, 972]].map(k => [k[0], k[1], k[2], 128, 88]),
+  ['EXEC', 828, 757, 70, 112],
+  ...['ABCDE', 'FGHIJ', 'KLMNO', 'PQRST', 'UVWXY'].flatMap((row, r) => [...row].map((ch, c) => ['KBD_' + ch, 484 + c * 106.3, [880, 973, 1071, 1165, 1259][r], 100, 90])),
+  ['KBD_Z', 484, 1354, 100, 90], ['KBD_SPACE', 590.3, 1354, 100, 90], ['DEL', 696.6, 1354, 100, 90], ['KBD_SLASH', 802.9, 1354, 100, 90], ['CLR', 909.2, 1354, 100, 90],
+  ...[['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9'], ['DOT', '0', 'PLUSMINUS']].flatMap((row, r) => row.map((k, c) => ['KBD_' + k, 153 + c * 105.5, [1071, 1165, 1259, 1354][r], 100, 90, 1]))];
+// The page: the picture, the live screen text over its screen, the EXEC lamp, and a tap zone on each key. Without a picture
+// the drawn unit stays.
+function cniBuild(shot) {
+  const zones = CNI_ZONES.map(z => '<rect class="pz" data-k="' + z[0] + '" x="' + (z[1] - z[3] / 2) + '" y="' + (z[2] - z[4] / 2) + '" width="' + z[3] + '" height="' + z[4] + '" rx="' + (z[5] ? 45 : 10) + '"/>').join('');
+  $('cniReal').innerHTML = [['whole', '0 0 1065 1476'], ['scr', '0 62 1065 574'], ['pad', '92 632 886 788']].map(v =>
+    '<svg class="cniP ' + v[0] + '" viewBox="' + v[1] + '"><clipPath id="cniCut-' + v[0] + '"><rect x="' + v[1].split(' ')[0] + '" y="' + v[1].split(' ')[1] + '" width="' + v[1].split(' ')[2] + '" height="' + v[1].split(' ')[3] + '" rx="14"/></clipPath>'
+    + '<g clip-path="url(#cniCut-' + v[0] + ')"><image href="/cni.webp" width="' + shot.naturalWidth + '" height="' + shot.naturalHeight + '"/>'
+    + '<g class="ptext"></g><rect class="plamp" x="803" y="666" width="50" height="20" rx="10"/>' + zones + '</g></svg>').join('');
+  $('cniMain').hidden = true; $('cniReal').hidden = false; $('cniBox').classList.add('photo');
+  delete $('cniText').dataset.key; dirty = true;
+}
+{ const shot = new Image(); shot.onload = () => cniBuild(shot); shot.src = '/cni.webp'; }
+function cniDraw() {
+  const m = DESIGN && !cniData[cniUnit] ? CNI_DEMO : cniData[cniUnit], fresh = m && (m === CNI_DEMO || Date.now() - cniAt[cniUnit] < 5000), flying = own && /^C-130J/.test(own.name || '');
+  const lit = cniLamps[cniUnit] === 1 && Date.now() - cniLampsAt < 5000; // the EXEC lamp of the unit shown
+  for (const el of document.querySelectorAll('#cniReal .cniP, #cniFn .lamp')) el.classList.toggle('lit', lit);
+  const key = fresh ? cniUnit + JSON.stringify(m.l) : 'off' + (flying ? 1 : 0) + (linkUp ? 1 : 0);
+  if ($('cniText').dataset.key === key) return;
+  $('cniText').dataset.key = key;
+  let unsure = false;
+  const lines = [];
+  if (fresh) for (const i of m.l.slice(0, 200)) {
+    if (!Array.isArray(i) || typeof i[4] !== 'string') continue;
+    lines.push([Math.max(0, Math.min(13, Math.round(i[0]))), Number(i[1]) || 0, i[2] | 0, i[3] | 0, i[4].slice(0, 40)]);
+    if (i[3] & 8) unsure = true;
+  } else {
+    const say = flying ? ['WAITING FOR THE CNI', 'IT SHOWS HERE A FEW', 'SECONDS INTO THE FLIGHT'] : ['CNI-MU', 'FLY THE C-130J AND', 'ITS SCREEN SHOWS HERE'];
+    say.forEach((t, n) => lines.push([5 + n * 2, 12.5, 1, n ? 1 : 0, t, 'off']));
+  }
+  const draw = G => lines.map(l => cniLine(G, ...l)).join('');
+  $('cniText').innerHTML = draw(CNI_DRAWN);
+  const shot = draw(CNI_SHOT);
+  for (const g of document.querySelectorAll('#cniReal .ptext')) g.innerHTML = shot;
+  setText('cniNote', unsure ? 'Amber: the game does not say which line this item is on. It is shown on the likeliest one.' : '');
+}
+function cniTab() { // the CNI key is there with no flight and in a C-130J; in any other aircraft it is blank
+  const b = document.querySelector('#tabs [data-tab="cni"]');
+  if (b) b.hidden = !DESIGN && !!own && !/^C-130J/.test(own.name || '');
+}
+// What the designer's preview shows on the CNI page: a made-up INDEX page
+const CNI_DEMO = { l: [[0, 12.5, 1, 0, 'INDEX'], [0, 25.1, 2, 1, '1/2'], [2, 0, 0, 0, '<POWER UP'], [4, 0, 0, 0, '<PERF WGT'], [6, 0, 0, 0, '<PERF CLB'], [8, 0, 0, 0, '<PERF CRZ'], [10, 0, 0, 0, '<PERF DES'], [12, 0, 0, 0, '<ZEROIZE'],
+  [2, 25.1, 2, 0, 'ROUTE 1>'], [4, 25.1, 2, 0, 'ROUTE 2>'], [6, 25.1, 2, 0, 'ALTN>'], [8, 25.1, 2, 0, 'WPT LIST>'], [10, 25.1, 2, 0, 'MARK LIST>'], [12, 25.1, 2, 0, 'NAV DATA>'], [13, 0, 0, 0, 'DEMO']] };
+let cniMsgTimer = 0;
+function cniSay(text) { setText('cniMsg', text); clearTimeout(cniMsgTimer); if (text) cniMsgTimer = setTimeout(() => setText('cniMsg', ''), 4000); }
+async function cniPress(k) { // no flash on the key: the cockpit's own screen shows what the press did
+  if (DESIGN) return; // the designer's preview never presses anything in the cockpit
+  let r = null;
+  try { r = await fetch('/cni', { method: 'POST', body: cniUnit + ' ' + k }); } catch (e) { }
+  cniSay(r && r.ok ? '' : !r ? 'NOT SENT: NO LINK TO THE PC' : r.status === 409 ? 'NOT SENT: NO FLIGHT' : r.status === 403 ? 'KEYS ARE SWITCHED OFF IN DCS LIVE MAP ON THE PC'
+    : r.status === 404 ? 'NOT SENT: UPDATE DCS LIVE MAP ON THE PC' : r.status === 401 ? 'NOT SENT: PAIR AGAIN' : 'NOT SENT');
+}
+$('cniBox').addEventListener('pointerdown', e => {
+  const el = e.target.closest ? e.target.closest('[data-k]') : null;
+  if (!el || !/^[A-Z0-9_]{1,20}$/.test(el.dataset.k)) return;
+  e.preventDefault();
+  cniPress(el.dataset.k);
+});
+function cniPick(u) {
+  cniUnit = u; localStorage.setItem('cniUnit', String(u));
+  for (const b of $('cniUnits').children) b.setAttribute('aria-pressed', String(Number(b.dataset.u) === u));
+  dirty = true;
+}
+$('cniUnits').addEventListener('click', e => { const b = e.target.closest('button'); if (b) cniPick(Number(b.dataset.u)); });
+cniPick(cniUnit);
+setInterval(() => { if (pgKind === 'cni' && !$('sys').hidden) cniDraw(); }, 1000); // goes to "waiting" by itself when the data stops
 
 // ---- Messages from the PC
 let blocked = false;
 function receive(m) {
   if (m.t === 'ping') return;
   if (m.t === 'marks') { loadMarks(m.rev); return; }
-  if (m.t === 'stop') { sys = null; maxG = null; shots.clear(); lastData = 0; own = shown = null; units = []; trail = []; route = { next: null, list: [] }; dirty = true; return; }
+  if (m.t === 'cfg') { if (!DESIGN) applyCfg(m.cfg); return; }
+  if (m.t === 'stop') { sys = null; maxG = null; shots.clear(); lastData = 0; own = shown = null; units = []; trail = []; route = { next: null, list: [] }; cniData = [null, null, null]; cniTab(); dirty = true; return; }
   lastData = Date.now();
+  if (m.t === 'cnix') { if (Array.isArray(m.x)) { cniLamps = m.x; cniLampsAt = Date.now(); } dirty = true; return; }
+  if (m.t === 'cni') { if (m.u >= 0 && m.u <= 2 && Array.isArray(m.l)) { cniData[m.u] = m; cniAt[m.u] = Date.now(); } dirty = true; return; }
   if (m.t === 'own') {
     blocked = !m.ok && m.allowed === false;
     own = m.ok && m.lat != null && m.lon != null ? m : null;
@@ -1639,6 +2096,7 @@ function receive(m) {
       if (nm > 0.15) trail.push({ lat: own.lat, lon: own.lon, gap: nm > 5 }); // a big jump is a new aircraft
       if (trail.length > 3000) trail.shift();
     }
+    cniTab();
   } else if (m.t === 'units') {
     if (m.seq !== pending.seq) pending = { seq: m.seq, got: 0, list: [] };
     pending.got++; pending.list.push(...m.list);
@@ -1650,6 +2108,27 @@ function receive(m) {
   else if (m.t === 'route') route = { next: m.next, list: m.list.filter(w => w.lat != null && w.lon != null) };
   dirty = true;
 }
+
+// ---- The designer's demo flight: with no real flight running, made-up data keeps the preview moving.
+let demo = DESIGN, realAt = 0, demoT = 0;
+const demoAt = { lat: 42.9, lon: 41.12, hdg: 1.05 };
+function setDemo(on) { demo = on; if (!on) receive({ t: 'stop' }); }
+if (DESIGN) setInterval(() => {
+  if (!demo || Date.now() - realAt < 3000) return;
+  const t = (demoT += 0.1), bank = 0.6 * Math.sin(t / 5), pitch = 0.1 * Math.sin(t / 7), p = demoAt, climb = Math.cos(t / 9);
+  p.hdg = (p.hdg + bank * 0.012 + 6.28318) % 6.28318; p.lat += Math.cos(p.hdg) * 0.00002; p.lon += Math.sin(p.hdg) * 0.000027;
+  const rpm = 86 + 9 * Math.sin(t / 6), tot = 7400 - (t * 6) % 5200, alt = 6100 + 450 * Math.sin(t / 9), blank = ' '.repeat(24), zero = '0'.repeat(24);
+  const clock = new Date(Date.UTC(2026, 0, 1, 10, 15, 0) + t * 1000).toISOString().slice(11, 19);
+  receive({ t: 'own', ok: true, fuel: tot / 2.2, fuelx: 450, flow: 1.2, name: 'F-16C_50', lat: p.lat, lon: p.lon, alt, agl: alt - 700, hdg: p.hdg, grid: 0.0959, mag: p.hdg - 0.0175,
+    ias: 175 + 25 * Math.sin(t / 8), tas: 230 + 30 * Math.sin(t / 8), side: 2, objects: true });
+  receive({ t: 'route', next: 2, list: [{ n: 1, lat: 42.89471, lon: 41.10587 }, { n: 2, lat: 43.02433, lon: 41.44295 }, { n: 3, lat: 43.22655, lon: 41.51875 }] });
+  receive({ t: 'sys', pitch, bank, mach: 0.72 + 0.07 * Math.sin(t / 8), g: 1 / Math.cos(bank) + 0.2 * Math.sin(t / 3), aoa: 0.06 + 0.04 * Math.abs(Math.sin(t / 5)), vv: 50 * climb / 9 * 1.2, ralt: alt - 700, wd: -0.492, ws: 7.2,
+    gear: 0, flaps: 0, brake: 0, hook: 0, canopy: 0, rpm: [rpm, 0], temp: [640, 0], chaff: 60, flare: 58 - Math.floor(t / 20) % 6,
+    stores: { gun: 510, now: 1, list: [{ n: 'AIM-120C', c: 4 }, { n: 'AIM-9M', c: 4 }, { n: 'Mk-82', c: 8 }],
+      st: [[1, 'AIM-120C', 1], [2, 'AIM-120C', 1], [3, 'AIM-9M', 2], [4, 'Mk-82', 4], [5, null, 0], [6, 'Mk-82', 4], [7, 'AIM-9M', 2], [8, 'AIM-120C', 1], [9, 'AIM-120C', 1]].map(([i, n, c]) => ({ i, n, c })) },
+    f16: { rpm: Math.round(rpm), ftit: Math.round(700 + 9 * (rpm - 86)), oil: 45, noz: Math.round(20 + 2 * (95 - rpm)), hyda: 3000, hydb: 3000, epu: 100, al: Math.round(tot * .34), fr: Math.round(tot * .4), cabin: 8.1, tot: Math.round(tot), ff: Math.round(9500 + 600 * (rpm - 86)), lit: [] },
+    ded: { l: [' UHF  305.00  STPT a  2 ', blank, ' VHF  127.50   ' + clock + ' ', blank, ' M1 3 C  1200      T 31X'], i: [zero, zero, zero, zero, zero] }, f18: null, c130: null, warn: [] });
+}, 100);
 
 let code = decodeURIComponent(location.hash.slice(1)).trim(), source = null, retry = 0, attempt = 0;
 async function connect() {
@@ -1672,7 +2151,7 @@ async function connect() {
   history.replaceState(null, '', '#' + code); // keeps the pairing when added to the Home Screen
   source = new EventSource('/events');
   source.onopen = () => { linkUp = true; dirty = true; };
-  source.onmessage = e => { linkUp = true; try { receive(JSON.parse(e.data)); } catch (err) { console.error(err); } };
+  source.onmessage = e => { linkUp = true; try { const m = JSON.parse(e.data); if (m.t === 'own' || m.t === 'sys') realAt = Date.now(); receive(m); } catch (err) { console.error(err); } };
   const mySource = source;
   source.onerror = () => { mySource.close(); if (source === mySource) { source = null; again(); } };
 }

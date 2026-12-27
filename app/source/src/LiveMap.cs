@@ -16,7 +16,7 @@ using System.Threading;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("DCS Live Map")]
-[assembly: AssemblyVersion("0.27.0.0")]
+[assembly: AssemblyVersion("0.42.0.0")]
 
 static class Program
 {
@@ -45,7 +45,10 @@ static class Program
             }
             try
             {
+                Layout.Load();
+                Options.Load();
                 Hub hub = new Hub();
+                hub.SetConfig(Layout.Message);
                 new ZoneWatcher(hub, saves);
                 Server server = new Server(hub, LoadCode(), local);
                 MainForm form = new MainForm(hub, server, local, saves, minimized);
@@ -184,6 +187,79 @@ static class DcsScript
     }
 }
 
+// The display layout made in the designer (pages, the panels on them, colour). It is kept as one line of JSON in
+// layout.json next to the app. Every open map page gets it when it connects and again whenever it is changed.
+static class Layout
+{
+    public const int MaxLength = 32768;
+    public static string Current = "{}";
+
+    static string Path_ { get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "layout.json"); } }
+
+    public static string Message { get { return "{\"t\":\"cfg\",\"cfg\":" + Current + "}"; } }
+
+    public static void Load()
+    {
+        try { string s = File.ReadAllText(Path_).Trim(); if (Valid(s)) Current = s; }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    public static bool Set(string json)
+    {
+        if (!Valid(json)) return false;
+        Current = json;
+        try { File.WriteAllText(Path_, json); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        return true;
+    }
+
+    // One JSON object on one line: brackets pair up, text is closed, no control characters. The page checks the rest.
+    static bool Valid(string s)
+    {
+        if (s.Length < 2 || s.Length > MaxLength || s[0] != '{') return false;
+        int depth = 0;
+        bool text = false;
+        for (int i = 0; i < s.Length; i++)
+        {
+            char c = s[i];
+            if (c < ' ') return false;
+            if (text) { if (c == '\\') i++; else if (c == '"') text = false; }
+            else if (c == '"') text = true;
+            else if (c == '{' || c == '[') depth++;
+            else if (c == '}' || c == ']')
+            {
+                if (--depth < 0 || (depth == 0 && i != s.Length - 1)) return false;
+            }
+        }
+        return depth == 0 && !text;
+    }
+}
+
+// The one choice kept next to the app: may a paired tablet press the C-130J's CNI-MU keys? On unless switched off.
+static class Options
+{
+    public static volatile bool Keys = true;
+
+    static string File_ { get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "options.txt"); } }
+
+    public static void Load()
+    {
+        try { Keys = File.ReadAllText(File_).IndexOf("cni-keys=off", StringComparison.OrdinalIgnoreCase) < 0; }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    public static void SetKeys(bool on)
+    {
+        Keys = on;
+        try { File.WriteAllText(File_, "cni-keys=" + (on ? "on" : "off") + "\r\n"); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+}
+
 // "Start with DCS": a copy of this app with no window waits in the background from sign-in.
 // It opens the app when DCS starts and closes it again when DCS ends. It only looks at the
 // list of running programs; it never touches DCS.
@@ -271,7 +347,8 @@ class Hub
     public const int Port = 42691;
     readonly UdpClient udp;
     readonly List<BlockingCollection<string>> clients = new List<BlockingCollection<string>>();
-    string lastRoute;
+    string lastRoute, config;
+    IPEndPoint dcs; // where the DCS script last sent from: keys for the CNI go back there
     long lastMessage; // ticks
     MapMarks marks;
     int side; // 0 unknown, 1 red, 2 blue
@@ -305,6 +382,7 @@ class Hub
                 Interlocked.Exchange(ref lastMessage, stop ? 0 : DateTime.UtcNow.Ticks);
                 lock (clients)
                 {
+                    dcs = stop ? null : from;
                     int at = text.IndexOf("\"side\":", StringComparison.Ordinal);
                     if (at > 0 && at + 7 < text.Length)
                     {
@@ -320,6 +398,18 @@ class Hub
         }
     }
 
+    // A key of the C-130J's CNI-MU, tapped on the app's CNI page. It goes to the DCS script over the same local connection
+    // the script sends on, and nowhere else. The script accepts only the CNI-MU's own keys, and only in a C-130J.
+    public bool SendKey(string unitAndKey)
+    {
+        IPEndPoint to;
+        lock (clients) to = dcs;
+        if (to == null || !DcsConnected) return false;
+        byte[] bytes = Encoding.ASCII.GetBytes("cni " + unitAndKey);
+        try { udp.Send(bytes, bytes.Length, to); return true; }
+        catch (SocketException) { return false; }
+    }
+
     string MarksNotice { get { return "{\"t\":\"marks\",\"rev\":" + marksRev + "}"; } }
 
     void TellMarks() // call while holding the lock
@@ -329,6 +419,11 @@ class Hub
     }
 
     public void SetMarks(MapMarks m) { lock (clients) { marks = m; TellMarks(); } }
+
+    public void SetConfig(string json) // the display settings: to every open page now, and to each new one
+    {
+        lock (clients) { config = json; foreach (BlockingCollection<string> c in clients) c.TryAdd(json); }
+    }
 
     public string MarksJson()
     {
@@ -364,6 +459,7 @@ class Hub
         BlockingCollection<string> queue = new BlockingCollection<string>(100);
         lock (clients)
         {
+            if (config != null) queue.TryAdd(config);
             if (lastRoute != null) queue.TryAdd(lastRoute);
             queue.TryAdd(MarksNotice);
             clients.Add(queue);
@@ -381,7 +477,7 @@ class Server
     const int MaxConnections = 32;
     readonly Hub hub;
     readonly TcpListener listener;
-    readonly byte[] page, icon;
+    readonly byte[] page, designer, icon, cniPhoto; // cniPhoto: a picture of the C-130J's CNI-MU for the CNI page, or null
     readonly object guard = new object();
     string code, session;
     int connections, wrongTries;
@@ -394,7 +490,20 @@ class Server
         session = NewSession();
         using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("index.html"))
         using (MemoryStream m = new MemoryStream()) { s.CopyTo(m); page = m.ToArray(); }
+        using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("design.html"))
+        using (MemoryStream m = new MemoryStream()) { s.CopyTo(m); designer = m.ToArray(); }
         icon = MakeIcon();
+        // The picture: a cni.webp next to the app if there is one, else the one built in (a build made for others has none).
+        try
+        {
+            string own = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "cni.webp");
+            if (File.Exists(own) && new FileInfo(own).Length < 8000000) cniPhoto = File.ReadAllBytes(own);
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        if (cniPhoto == null)
+            using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("cni.webp"))
+                if (s != null) using (MemoryStream m = new MemoryStream()) { s.CopyTo(m); cniPhoto = m.ToArray(); }
         listener = new TcpListener(local ? IPAddress.Loopback : IPAddress.Any, Port);
         listener.Start();
         Thread t = new Thread(Accept);
@@ -472,14 +581,19 @@ class Server
 
         string route = request[0] + " " + request[1].Split('?')[0];
         if (route == "GET /") Reply(stream, "200 OK", "text/html; charset=utf-8", page, "");
+        else if (route == "GET /design") Reply(stream, "200 OK", "text/html; charset=utf-8", designer, "");
+        else if (route == "GET /cni.webp" && cniPhoto != null) Reply(stream, "200 OK", "image/webp", cniPhoto, "");
         else if (route == "GET /icon.png" || route == "GET /apple-touch-icon.png" || route == "GET /favicon.ico")
             Reply(stream, "200 OK", "image/png", icon, "");
         else if (route == "POST /pair") Pair(stream, length);
-        else if (route == "GET /events" || route == "GET /marks" || route.StartsWith("GET /page/"))
+        else if (route == "GET /events" || route == "GET /marks" || route == "GET /config" || route == "POST /config" || route == "POST /cni" || route.StartsWith("GET /page/"))
         {
             string current;
             lock (guard) current = session;
             if (cookie.IndexOf("livemap=" + current, StringComparison.Ordinal) < 0) Text(stream, "401 Unauthorized", "pair first", "");
+            else if (route == "POST /cni") Key(stream, length);
+            else if (route == "GET /config") Reply(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(Layout.Current), "");
+            else if (route == "POST /config") SetLayout(client, stream, length);
             else if (route == "GET /marks")
                 Reply(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(hub.MarksJson()), "");
             else if (route.StartsWith("GET /page/"))
@@ -491,6 +605,43 @@ class Server
             else Events(stream, current);
         }
         else Text(stream, "404 Not Found", "not found", "");
+    }
+
+    void SetLayout(TcpClient client, NetworkStream stream, int length) // from the designer, which runs on this PC only
+    {
+        IPEndPoint from = client.Client.RemoteEndPoint as IPEndPoint;
+        if (from == null || !IPAddress.IsLoopback(from.Address)) { Text(stream, "403 Forbidden", "this PC only", ""); return; }
+        if (length < 2 || length > Layout.MaxLength * 4) { Text(stream, "400 Bad Request", "bad layout", ""); return; }
+        byte[] body = new byte[length];
+        for (int got = 0; got < length;)
+        {
+            int n = stream.Read(body, got, length - got);
+            if (n <= 0) return;
+            got += n;
+        }
+        if (!Layout.Set(Encoding.UTF8.GetString(body).Trim())) { Text(stream, "400 Bad Request", "bad layout", ""); return; }
+        hub.SetConfig(Layout.Message);
+        Text(stream, "200 OK", "ok", "");
+    }
+
+    // A CNI-MU key from a paired page: "<unit 0-2> <KEY_NAME>". Anything else is refused here, and again by the DCS script.
+    void Key(NetworkStream stream, int length)
+    {
+        if (length < 3 || length > 24) { Text(stream, "400 Bad Request", "bad key", ""); return; }
+        byte[] body = new byte[length];
+        for (int got = 0; got < length;)
+        {
+            int n = stream.Read(body, got, length - got);
+            if (n <= 0) return;
+            got += n;
+        }
+        string key = Encoding.ASCII.GetString(body);
+        bool good = key[0] >= '0' && key[0] <= '2' && key[1] == ' ';
+        for (int i = 2; good && i < key.Length; i++) good = (key[i] >= 'A' && key[i] <= 'Z') || (key[i] >= '0' && key[i] <= '9') || key[i] == '_';
+        if (!good) Text(stream, "400 Bad Request", "bad key", "");
+        else if (!Options.Keys) Text(stream, "403 Forbidden", "keys are switched off", "");
+        else if (!hub.SendKey(key)) Text(stream, "409 Conflict", "no flight", "");
+        else Text(stream, "200 OK", "ok", "");
     }
 
     void Pair(NetworkStream stream, int length)
@@ -546,7 +697,7 @@ class Server
     {
         byte[] head = Encoding.ASCII.GetBytes("HTTP/1.1 " + status + "\r\nContent-Type: " + type
             + "\r\nContent-Length: " + body.Length
-            + "\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY"
+            + "\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: SAMEORIGIN"
             + "\r\nContent-Security-Policy: default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
             + "img-src 'self' https://server.arcgisonline.com https://services.arcgisonline.com"
             + "\r\nConnection: close\r\n" + extra + "\r\n");
@@ -602,7 +753,7 @@ class MainForm : Form
         using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) scale = g.DpiX / 96f;
         Text = "DCS Live Map";
         Font = new Font("Segoe UI", 10);
-        ClientSize = new Size((int)(380 * scale), (int)(762 * scale));
+        ClientSize = new Size((int)(380 * scale), (int)(832 * scale));
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
@@ -640,14 +791,14 @@ class MainForm : Form
 
         Button refresh = new Button(), fresh = new Button();
         refresh.Text = "Refresh address";
-        At(refresh, 50, 650, 135, 32);
+        At(refresh, 50, 692, 135, 32);
         refresh.Click += delegate { LoadAddresses(); };
         fresh.Text = "New pairing code";
-        At(fresh, 195, 650, 135, 32);
+        At(fresh, 195, 692, 135, 32);
         fresh.Click += delegate { server.ResetCode(); DrawCode(); };
         CheckBox auto = new CheckBox();
         auto.Text = "Open by itself when DCS starts";
-        At(auto, 76, 692, 260, 28);
+        At(auto, 76, 734, 260, 28);
         auto.Checked = AutoStart.Enabled;
         auto.CheckedChanged += delegate
         {
@@ -661,8 +812,18 @@ class MainForm : Form
                 auto.Checked = AutoStart.Enabled;
             }
         };
-        Line("Keep this window open while you fly.", 725).ForeColor = Color.DimGray;
-        Controls.AddRange(new Control[] { qr, addresses, open, copy, refresh, fresh, auto, scriptButton });
+        CheckBox keys = new CheckBox();
+        keys.Text = "iPad can press the C-130J CNI keys";
+        At(keys, 76, 762, 280, 28);
+        keys.Checked = Options.Keys;
+        keys.CheckedChanged += delegate { Options.SetKeys(keys.Checked); };
+        Controls.Add(keys);
+        Line("Keep this window open while you fly.", 795).ForeColor = Color.DimGray;
+        Button custom = new Button();
+        custom.Text = "Customize the display...";
+        At(custom, 50, 650, 280, 32);
+        custom.Click += delegate { OpenDesigner(); };
+        Controls.AddRange(new Control[] { qr, addresses, open, copy, refresh, fresh, auto, scriptButton, custom });
 
         LoadAddresses();
         System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
@@ -724,6 +885,23 @@ class MainForm : Form
     {
         try { System.Diagnostics.Process.Start("http://127.0.0.1:" + Server.Port + "/#" + server.Code); }
         catch (System.ComponentModel.Win32Exception ex) { MessageBox.Show("Could not open the browser. Use Copy link instead.\n\n" + ex.Message, "DCS Live Map"); }
+    }
+
+    void OpenDesigner() // the designer is a page of its own; Edge shows it as a plain app window, else the usual browser does
+    {
+        string url = "http://127.0.0.1:" + Server.Port + "/design#" + server.Code;
+        try
+        {
+            foreach (Environment.SpecialFolder root in new[] { Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.ProgramFiles })
+            {
+                string edge = Path.Combine(Environment.GetFolderPath(root), @"Microsoft\Edge\Application\msedge.exe");
+                if (!File.Exists(edge)) continue;
+                System.Diagnostics.Process.Start(edge, "--app=" + url + " --window-size=1500,940").Dispose();
+                return;
+            }
+            System.Diagnostics.Process.Start(url);
+        }
+        catch (System.ComponentModel.Win32Exception ex) { MessageBox.Show("Could not open the designer.\n\n" + ex.Message, "DCS Live Map"); }
     }
 
     void CopyLink(Button button)
