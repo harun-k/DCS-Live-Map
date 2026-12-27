@@ -55,6 +55,23 @@ function list_indication(id) -- stand-in for the F-16 HSI screen: NAV mode, cour
 		return d .. "txt_RPM_R\n87\n" .. d .. "txt_RPM_L\n88\n" .. d .. "txt_TEMP_R\n635\n" .. d .. "txt_TEMP_L\n640\n" .. d .. "txt_FF_R\n55\n" .. d .. "txt_FF_L\n56\n"
 			.. d .. "txt_OilPress_R\n62\n" .. d .. "txt_OilPress_L\n60\n" .. d .. "txt_BINGO\n3000\n" .. d .. "txt_FUEL_UP\n" .. math.floor(10780 - T() * 3) .. "T\n" .. d .. "txt_FUEL_DOWN\n9880I\n"
 	end
+	if id == 6 then -- the DED, fields named as the jet names them: the CNI page, and the STPT page for 15 s of every 40
+		local function f(name, text) return d .. name .. "\n" .. text .. "\n" end
+		if (T() % 40) > 25 then
+			return f("STEERPOINT LABEL", "STPT") .. f("STEERPOINT NUMBER_placeholder_inv", "children are {") .. f("STEERPOINT NUMBER_inv", "  2") .. "}\n"
+				.. f("STEERPOINT IncDecSymbol", "a") .. f("STEERPOINT NUMBER Asteriscs_lhs", "*") .. f("STEERPOINT NUMBER Asteriscs_rhs", "*")
+				.. f("STEERPOINT SEQUENCE", "MAN") .. f("STEERPOINT LAT LON STATE PH", "children are {") .. f("STEERPOINT Latitude", "LAT")
+				.. f("STEERPOINT Latitude Value", "N 42o51.480'") .. f("STEERPOINT Longitude", "LNG") .. f("STEERPOINT Longitude Value", "E041o07.920'")
+				.. f("STEERPOINT Elevation", "ELEV") .. f("STEERPOINT Elevation Value", "    43FT") .. f("STEERPOINT Time over current STP", "TOS")
+				.. f("STEERPOINT TOS Value", "10:22:30") .. "}\n"
+		end
+		return f("UHF Mode Rotary_placeholder", "children are {") .. f("UHF Mode Rotary", "UHF") .. "}\n" .. f("UHF Status", "") .. f("Selected UHF Frequency", "305.00")
+			.. f("VHF Label_placeholder", "children are {") .. f("VHF Label", "VHF") .. "}\n" .. f("Selected VHF Frequency", "127.50")
+			.. f("DED CNI IFF PH", "children are {") .. f("IFF Modes Label", "M") .. f("IFF Modes Enabled", "1 3 C") .. f("Active Mode 3 Code", "1200") .. "}\n"
+			.. f("Steerpoint Use", "STPT") .. f("Selected Steerpoint", "  2") .. f("WPT IncDecSymbol", "a")
+			.. f("System Time", string.format("10:15:%02d", math.floor(T()) % 60)) .. f("Hack Time", "")
+			.. f("DED CNI TACAN PH", "children are {") .. f("TACAN Label", "T") .. f("TACAN Channel", " 31") .. f("TACAN Band", "X") .. "}\n"
+	end
 	if id ~= 12 then return "" end
 	return d .. "Mode Left\n\n" .. d .. "Mode Right\nNAV\n" .. d .. "Course Indicator Value\n070\n" .. d .. "Course Indicator Label\nCRS\n"
 		.. d .. "Range Indicator Value\n012\n" .. d .. "Range Indicator DIGIT\n3\n"
