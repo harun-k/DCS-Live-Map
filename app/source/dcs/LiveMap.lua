@@ -1,8 +1,9 @@
 -- DCS Live Map: sends your position to the Live Map app on this PC.
 -- Uses the export functions DCS documents in Scripts/Export.lua, plus list_indication
--- (read-only: the text a cockpit screen is showing) for the F-16's HSI.
--- It never reads or changes game files, never sends commands to DCS, and
--- respects the server's export settings.
+-- (read-only: the text a cockpit screen is showing) for the F-16's HSI and DED, the C-130J's CNI-MU and a few other screens.
+-- It never changes game files (it only reads the page layouts of the F-16's DED and the C-130J's CNI-MU) and respects
+-- the server's export settings. The one thing it ever does in the cockpit: when you tap a key on the app's CNI page in a
+-- C-130J, it presses that same CNI-MU key, the way a mouse click does. Nothing else can be pressed.
 
 local HOST, PORT = "127.0.0.1", 42691
 local OWN_EVERY, UNITS_EVERY, ROUTE_EVERY = 0.1, 1.0, 5.0 -- seconds
@@ -300,6 +301,158 @@ local function ehsi(now, me)
 	})
 end
 
+-- The F-16's DED (the small data entry display) is a text screen of 5 lines of 24 characters. list_indication gives the
+-- text of each field but not where it sits. The jet's own page layouts say where: they are plain files in the game
+-- folder, read here once (read-only, nothing is changed) so every field lands where the cockpit shows it.
+local DED_DIR = "Mods/aircraft/F-16C/Cockpit/Scripts/Displays/Common/indicator/DED/"
+local dedPages, dedId, dedScanAt, dedReadAt, dedLast = nil, nil, 0, 0, "null"
+
+local function gameOpen(path) -- reads a file of the game, never writes. DCS runs with the game folder as the current folder; try next to it as well
+	local roots = { "" }
+	local ok, lfs = pcall(require, "lfs")
+	if ok and type(lfs) == "table" and lfs.currentdir then
+		local dir = tostring(lfs.currentdir()):gsub("[/\\]+$", "")
+		roots[#roots + 1] = dir .. "/"
+		roots[#roots + 1] = dir .. "/../"
+	end
+	for _, root in ipairs(roots) do
+		local f = io.open(root .. path, "r")
+		if f then
+			local text = f:read("*a")
+			f:close()
+			return text
+		end
+	end
+	return nil
+end
+local function dedOpen(rel) return gameOpen(DED_DIR .. rel) end
+
+local function dedLayouts() -- a list of pages, each: field name -> { column, line, inverse }
+	if dedPages ~= nil then return dedPages end
+	dedPages = false
+	local ok, why = pcall(function()
+		local index = dedOpen("DED_Pages_init.lua")
+		if not index then error("layout files not found") end
+		local pages, seen = {}, {}
+		for rel in index:gmatch('DED_PagesPath%s*%.%.%s*"([^"]+%.lua)"') do
+			local source = not seen[rel] and dedOpen("Pages/" .. rel)
+			seen[rel] = true
+			local chunk = source and loadstring(source, rel)
+			if chunk then
+				local at = {}
+				local function put(name, pos, inverse)
+					if type(name) == "string" and type(pos) == "table" and tonumber(pos[1]) and tonumber(pos[2]) then
+						at[name] = { tonumber(pos[1]), tonumber(pos[2]), inverse }
+					end
+				end
+				local env = {
+					addText = function(name, _, pos, inv)
+						put(name, pos, inv == true)
+						if type(inv) == "table" then put(tostring(name) .. "_inv", pos, true) end
+					end,
+					addAsteriscs = function(name, pos, length)
+						if type(pos) ~= "table" then return end
+						put(tostring(name) .. "_lhs", pos, false)
+						put(tostring(name) .. "_rhs", { (tonumber(pos[1]) or 0) + (tonumber(length) or 0) + 1, pos[2] }, false)
+					end,
+					addLocalPlaceholder = function(name) return { name = name } end,
+					addBigOFF = function() return {} end,
+					dofile = function() end,
+				}
+				setfenv(chunk, setmetatable(env, { __index = _G }))
+				pcall(chunk) -- whatever a page managed to declare before failing is kept
+				if next(at) then pages[#pages + 1] = at end
+			end
+		end
+		if #pages == 0 then error("no page layouts could be read") end
+		dedPages = pages
+		check("dedpages", "F-16 DED layouts read: " .. #pages .. " pages")
+	end)
+	if not ok then check("dedpages", "F-16 DED layouts not available: " .. tostring(why)) end
+	return dedPages
+end
+
+local function dedRule(l) return l ~= nil and #l > 20 and l:match("^%-+$") ~= nil end
+local function dedItems(id) -- the fields a screen is showing now, in order: { name, text }
+	local ok, text = pcall(list_indication, id)
+	if not ok or type(text) ~= "string" then return nil end
+	local lines, out = {}, {}
+	for l in (text .. "\n"):gmatch("(.-)\r?\n") do lines[#lines + 1] = l end
+	for i = 1, #lines - 1 do
+		if dedRule(lines[i]) and not dedRule(lines[i + 1]) then
+			local v = lines[i + 2]
+			if v == nil or dedRule(v) or v == "children are {" or v == "}" then v = "" end
+			out[#out + 1] = { lines[i + 1], v }
+		end
+	end
+	return out, text
+end
+
+local function dedScore(items, pages) -- for each page: how many of the shown fields it declares
+	local score, best = {}, 0
+	for p, at in ipairs(pages) do
+		local n = 0
+		for _, it in ipairs(items) do if at[it[1]] then n = n + 1 end end
+		score[p] = n
+		if n > best then best = n end
+	end
+	return score, best
+end
+
+local function ded(now, me)
+	if me.Name ~= "F-16C_50" or type(list_indication) ~= "function" then return "null" end
+	if now < dedReadAt then return dedLast end
+	dedReadAt = now + 0.25
+	dedLast = "null"
+	local pages = dedLayouts()
+	if not pages then return dedLast end
+	if not dedId then
+		if now < dedScanAt then return dedLast end
+		dedScanAt = now + 5
+		local most, raw = 2, nil
+		for id = 0, 40 do -- the HUD can repeat the DED; the later screen is the DED itself
+			local items, text = dedItems(id)
+			if items then
+				local _, n = dedScore(items, pages)
+				if n >= most and n > 2 then most, dedId, raw = n, id, text end
+			end
+		end
+		if not dedId then check("noded", "F-16 DED display not found (is the jet powered?)") return dedLast end
+		check("ded", "F-16 DED is display " .. dedId .. ": " .. raw:gsub("%-%-%-+", "|"):gsub("%s+", " "):sub(1, 900))
+	end
+	local items = dedItems(dedId)
+	if not items then dedId = nil return dedLast end
+	local score = dedScore(items, pages)
+	local text, mark = {}, {}
+	for l = 0, 4 do
+		text[l], mark[l] = {}, {}
+		for c = 0, 23 do text[l][c], mark[l][c] = " ", "0" end
+	end
+	for _, it in ipairs(items) do
+		local pos, top = nil, 0
+		for p, at in ipairs(pages) do
+			if at[it[1]] and score[p] > top then pos, top = at[it[1]], score[p] end
+		end
+		if pos and text[pos[2]] then
+			for k = 1, #it[2] do
+				local c, ch = pos[1] + k - 1, it[2]:sub(k, k)
+				if c >= 0 and c <= 23 and (ch ~= " " or pos[3]) then
+					local b = ch:byte()
+					text[pos[2]][c] = (b < 32 or b > 126) and "?" or ch
+					mark[pos[2]][c] = pos[3] and "1" or "0"
+				end
+			end
+		end
+	end
+	local l, i = {}, {}
+	for n = 0, 4 do
+		l[#l + 1] = quote(table.concat(text[n], "", 0, 23))
+		i[#i + 1] = '"' .. table.concat(mark[n], "", 0, 23) .. '"'
+	end
+	dedLast = '{"l":[' .. table.concat(l, ",") .. '],"i":[' .. table.concat(i, ",") .. "]}"
+	return dedLast
+end
+
 -- F/A-18C: needles and lamps from the instrument panel (numbers from the aircraft's mainpanel_init.lua and lamps.lua),
 -- engine and fuel figures from the text on the IFEI (the engine and fuel display).
 local F18_GAUGES = {
@@ -443,6 +596,551 @@ local function hercules(now, me)
 	return hercText
 end
 
+-- ---- C-130J CNI-MU (the three keyboard-and-screen units). Each is a text screen of 14 lines. list_indication gives the text
+-- of everything a screen is showing, in the order it is drawn, but not where it sits, and most items have no fixed name.
+-- The aircraft's own page layouts say where: they are plain files in the game folder, run here once in a closed box
+-- (read-only, nothing is changed, they can reach nothing of DCS) to list each page's items in drawing order with their
+-- line, column, size and whether they are drawn inverse. What a screen shows is then matched, in order, to the page.
+local CNI_DIR = "Mods/aircraft/C130J/Cockpit/Scripts/"
+local cniChunks, cniPagesList, cniCmds, cniBad = {}, nil, nil, {}
+local cniBlank = setmetatable({}, {}) -- stands in for everything of the game's drawing system the layouts mention
+do
+	local m, zero = getmetatable(cniBlank), function() return 0 end
+	m.__index = function() return cniBlank end
+	m.__newindex = function() end
+	m.__call = function() return cniBlank end
+	m.__add, m.__sub, m.__mul, m.__div, m.__mod, m.__pow, m.__unm = zero, zero, zero, zero, zero, zero, zero
+	m.__concat = function(a, b) return (rawequal(a, cniBlank) and "" or tostring(a)) .. (rawequal(b, cniBlank) and "" or tostring(b)) end
+end
+-- The names of the drawing system the layout files use without defining them. Any other name they have not set reads as
+-- nil, as it would in the game.
+local CNI_GIVEN = { h_clip_relations = true, default_box_indices = true, METERS = true, DISPLAY_DEFAULT_LEVEL = true,
+	indicator_types = true, render_purpose = true, MILLYRADIANS = true, DEGREES = true, LockOn_Options = true }
+
+local function cniChunk(rel)
+	local c = cniChunks[rel]
+	if c == nil then
+		local source = gameOpen(CNI_DIR .. rel)
+		c = source and loadstring(source, "=" .. rel) or false
+		cniChunks[rel] = c
+	end
+	return c
+end
+
+-- Runs one of the aircraft's layout files in the closed box. els collects every item it adds, in order.
+local function cniRun(rel, els)
+	local env, guid, wrapper = {}, 0, nil
+	env.LockOn_Options = { script_path = "S:/", common_script_path = "C:/" }
+	env.CreateElement = function(kind) return { kind_ = kind } end
+	env.Add = function(el) if type(el) == "table" and not rawequal(el, cniBlank) then els[#els + 1] = el end end
+	env.AddGeneral = env.Add
+	env.create_guid_string = function() guid = guid + 1 return "#" .. guid end
+	env.SetScale = function() end
+	env.GetScale = function() return 1 end
+	env.GetAspect = function() return 1 end
+	env.MakeMaterial = function() return "" end
+	env.require = function() return cniBlank end
+	env.print = function() end
+	env.dofile = function(path)
+		if type(path) ~= "string" or path:sub(1, 10) ~= "S:/CNI_MU/" then return end -- only the CNI's own files; the rest is drawing code
+		local chunk = cniChunk(path:sub(4))
+		if not chunk then error("missing " .. path) end
+		setfenv(chunk, env)
+		chunk()
+		local add = rawget(env, "add_cni_el") -- every text item goes through this: note the line it was asked for
+		if type(add) == "function" and add ~= wrapper then
+			wrapper = function(alignment, hpos, vpos, ...)
+				local before = #els
+				-- COMM TUNE asks for a line 13 that the game's table of lines does not have. The game carries on (its
+				-- elements take a missing height as 0), so the same is done here: the item sits just below the middle.
+				local lost = type(vpos) ~= "number"
+				add(alignment, hpos, lost and 0 or vpos, ...)
+				for i = before + 1, #els do els[i].y_ = lost and -0.01 or vpos end
+			end
+			env.add_cni_el = wrapper
+		end
+	end
+	for _, k in ipairs({ "math", "string", "table", "pairs", "ipairs", "type", "tostring", "tonumber", "unpack", "select", "next", "pcall", "error", "assert" }) do env[k] = _G[k] end
+	setmetatable(env, { __index = function(_, k) if CNI_GIVEN[k] then return cniBlank end return nil end })
+	local chunk = cniChunk(rel)
+	if not chunk then return nil end
+	setfenv(chunk, env)
+	local ok, why = pcall(chunk) -- whatever a file managed to declare before failing is kept
+	return env, ok, why
+end
+
+-- "%s/%03.f^" -> a pattern that the text made from it matches
+local function cniPattern(fmt)
+	local out, i = { "^" }, 1
+	while i <= #fmt do
+		local c = fmt:sub(i, i)
+		local spec, after = fmt:match("^%%[%-%+ #0]*%d*%.?%d*([%a%%])()", i)
+		if spec then
+			if spec == "%" then out[#out + 1] = "%%"
+			elseif spec == "d" or spec == "i" or spec == "u" then out[#out + 1] = "%s*[%+%-]?%d+%s*"
+			elseif spec == "f" or spec == "e" or spec == "g" or spec == "F" or spec == "E" or spec == "G" then out[#out + 1] = "%s*[%+%-]?%d+%.?%d*%s*"
+			elseif spec == "c" then out[#out + 1] = "."
+			else out[#out + 1] = ".*" end
+			i = after
+		else
+			out[#out + 1] = c:match("%w") and c or ("%" .. c)
+			i = i + 1
+		end
+	end
+	out[#out + 1] = "$"
+	return table.concat(out)
+end
+
+local function cniLoadPage(rel)
+	local els = {}
+	local env, ran, why = cniRun(rel, els)
+	if env and not ran then cniBad[#cniBad + 1] = rel .. ": " .. tostring(why) end
+	if not env or #els == 0 then return nil end
+	local lg =tonumber(rawget(env, "line_gap")) or 0.00535
+	local b1 = tonumber(rawget(env, "b1")) or 0.021
+	local lpos = tonumber(rawget(env, "lpos")) or -0.0494
+	local big, small, small0 = rawget(env, "LARGE_FONT_CNI"), rawget(env, "SMALL_FONT_CNI"), rawget(env, "SMALL_FONT_CNI0")
+	local cw = type(big) == "table" and tonumber(big[2]) or 0.003944
+	local byName, roots, page = {}, {}, { rel = rel, name = rel:match("([^/]+)%.lua$") or rel }
+	for _, el in ipairs(els) do
+		local pos = type(el.init_pos) == "table" and el.init_pos or {}
+		local x, y = tonumber(pos[1]) or 0, tonumber(el.y_) or tonumber(pos[2]) or 0
+		local a = tostring(el.alignment or "")
+		local d = { isText = el.kind_ == "ceStringPoly" }
+		-- 14 lines: the title, then a small label line and a data line for each of the six keys, then the scratchpad
+		d.row = math.max(0, math.min(13, math.floor((b1 + lg - y) / lg + 0.5) + 1))
+		d.col = (x - lpos) / cw
+		d.align = a:sub(1, 6) == "Center" and 1 or a:sub(1, 5) == "Right" and 2 or 0
+		d.small = el.stringdefs ~= nil and (el.stringdefs == small or el.stringdefs == small0)
+		d.inv = el.material == "cni_font_green_invert"
+		d.title, d.scratch = el.name == "cni_title", el.name == "cni_scratchpad"
+		if not d.isText then d.text = ""
+		elseif el.value ~= nil and not rawequal(el.value, cniBlank) then d.text = tostring(el.value)
+		else
+			local f = el.formats
+			if type(f) == "string" then f = { f } end
+			d.pats, d.formats = {}, f
+			if type(f) == "table" then
+				for _, one in ipairs(f) do
+					if type(one) == "string" then d.pats[#d.pats + 1] = cniPattern(one) end
+				end
+			end
+			if #d.pats == 0 then d.pats[1] = "^.*$" end
+		end
+		if type(el.name) == "string" then byName[el.name] = d end
+		local parent = type(el.parent_element) == "string" and byName[el.parent_element]
+		if parent then
+			parent.kids = parent.kids or {}
+			parent.kids[#parent.kids + 1] = d
+		else roots[#roots + 1] = d end
+		if d.title and not page.title then page.title = d end
+	end
+	page.roots = roots
+	return page
+end
+
+-- The page layouts are read a few at a time (never more than a few thousandths of a second in one go), so the game never
+-- stutters. Returns the pages, false when they cannot be read, or nil while still reading.
+local cniLoading
+local function cniPages()
+	if cniPagesList ~= nil then return cniPagesList end
+	if not cniLoading then
+		local ok, why = pcall(function()
+			local env = cniRun("CNI_MU/init_gen.lua", {})
+			local subsets = env and rawget(env, "page_subsets")
+			if type(subsets) ~= "table" then error("layout files not found") end
+			local seen, files = {}, {}
+			for _, path in pairs(subsets) do
+				if type(path) == "string" and path:sub(1, 10) == "S:/CNI_MU/" and not seen[path] then
+					seen[path] = true
+					files[#files + 1] = path:sub(4)
+				end
+			end
+			if #files == 0 then error("no page layouts listed") end
+			table.sort(files)
+			cniLoading = { files = files, at = 0, pages = {} }
+		end)
+		if not ok then
+			cniPagesList = false
+			check("cnipages", "C-130J CNI layouts not available: " .. tostring(why))
+		end
+		return cniPagesList
+	end
+	local started, load = socket.gettime(), cniLoading
+	while load.at < #load.files and socket.gettime() - started < 0.004 do
+		load.at = load.at + 1
+		local okPage, page = pcall(cniLoadPage, load.files[load.at])
+		if okPage and page then load.pages[#load.pages + 1] = page end
+	end
+	if load.at < #load.files then return nil end
+	cniLoading = nil
+	if #load.pages == 0 then
+		cniPagesList = false
+		check("cnipages", "C-130J CNI layouts not available: no page could be read")
+	else
+		cniPagesList = load.pages
+		check("cnipages", "C-130J CNI layouts read: " .. #load.pages .. " pages" .. (#cniBad > 0 and (", " .. #cniBad .. " only in part: " .. table.concat(cniBad, "; "):sub(1, 600)) or ""))
+	end
+	return cniPagesList
+end
+
+-- What a screen shows, as a tree: { n = item name, v = its text, kids = the items inside it }
+local function cniParse(text)
+	local lines = {}
+	for l in (text .. "\n"):gmatch("(.-)\r?\n") do lines[#lines + 1] = l end
+	local i, n = 1, #lines
+	local function rule(l) return #l >= 35 and l:match("^%-+$") ~= nil end
+	local function items(depth)
+		local out = {}
+		while i <= n do
+			local l = lines[i]
+			if rule(l) then
+				local node = { n = lines[i + 1] or "", v = "" }
+				i = i + 2
+				local first = true
+				while i <= n and not rule(lines[i]) and lines[i] ~= "children are {" and not (depth > 0 and lines[i] == "}") do
+					if first then node.v = lines[i] first = false end
+					i = i + 1
+				end
+				if lines[i] == "children are {" then
+					i = i + 1
+					node.kids = items(depth + 1)
+					if lines[i] == "}" then i = i + 1 end
+				end
+				out[#out + 1] = node
+			elseif depth > 0 and l == "}" then return out
+			else i = i + 1 end
+		end
+		return out
+	end
+	return items(0)
+end
+
+-- Can the shown items S be the items D of a page, in the same order with some of D not showing? Returns, for each shown
+-- item, the first and the last place in D it can be (or false). mem holds what earlier readings of this screen settled
+-- for each item (its name is unique to it for the whole flight), which narrows it down further every time.
+local cniFit
+local function cniOk(s, d, mem, loose)
+	if (s.n == "cni_title") ~= d.title or (s.n == "cni_scratchpad") ~= d.scratch then return false end
+	local sure = 3 -- how telling the match is: 3 a fixed text, 2 a value written a certain way, 1 any text at all
+	if d.text then
+		if s.v ~= d.text then return false end
+	elseif loose then sure = 1
+	else
+		sure = 0
+		for _, p in ipairs(d.pats) do
+			if s.v:match(p) then sure = math.max(sure, p == "^.*$" and 1 or 2) end
+		end
+		if sure == 0 then return false end
+	end
+	if s.kids and #s.kids > 0 then
+		if not d.kids or not cniFit(s.kids, d.kids, mem, loose) then return false end
+	end
+	return sure
+end
+cniFit = function(S, D, mem, loose)
+	local n, m = #S, #D
+	if n > m then return false end
+	local lo, hi, j = {}, {}, 0
+	for i = 1, n do
+		local s = S[i]
+		local known = mem and mem[s.n]
+		local found
+		for k = math.max(j + 1, known and known[1] or 1), math.min(m - (n - i), known and known[2] or m) do
+			if cniOk(s, D[k], mem, loose) then found = k break end
+		end
+		if not found then return false end
+		lo[i], j = found, found
+	end
+	j = m + 1
+	for i = n, 1, -1 do
+		local s = S[i]
+		local known = mem and mem[s.n]
+		hi[i] = lo[i]
+		for k = math.min(j - 1, known and known[2] or m), lo[i] + 1, -1 do
+			if cniOk(s, D[k], mem, loose) then hi[i] = k break end
+		end
+		j = hi[i]
+	end
+	return lo, hi
+end
+
+-- Writes the matched items out: [line, column, 0 left / 1 centre / 2 right, 1 small + 2 inverse + 4 not sure, text]
+local function cniCell(d, text) -- the first character cell a text takes on its line
+	local len = #text
+	return math.floor((d.align == 0 and d.col or d.align == 2 and d.col - len or d.col - len / 2) + 0.5)
+end
+local function cniClash(used, d, text) -- would this text be written over one already placed?
+	local row = d.isText and used[d.row]
+	if not row then return false end
+	local x = cniCell(d, text)
+	for k = 1, #text do
+		if text:byte(k) ~= 32 and row[x + k - 1] then return true end
+	end
+	return false
+end
+local function cniEmit(S, D, lo, hi, mem, loose, out, used, unsure)
+	local last = 0
+	for i, s in ipairs(S) do
+		-- Where several places fit: the most telling match first (a fixed text, then a value written a certain way, then
+		-- any text), and of those the first one where the text is not written over another, since a screen never shows
+		-- two texts on top of each other.
+		local pick, best, first, start = nil, 0, nil, last + 1
+		for k = math.max(start, lo[i]), hi[i] do
+			local sure = cniOk(s, D[k], mem, loose)
+			if sure then
+				first = first or k
+				if sure > best and not cniClash(used, D[k], s.v) then pick, best = k, sure end
+				if best == 3 then break end
+			end
+		end
+		pick = pick or first or hi[i]
+		last = pick
+		local d = D[pick]
+		local maybe = unsure
+		-- Two items of a page can be the same text in the same place, one drawn large or inverse (the chosen one) and one
+		-- small. Only one shows at a time and nothing tells them apart, so such an item is marked "not sure".
+		local sizeKnown = not maybe -- the twins can still agree on the size, and differ only in being inverse
+		if not maybe and hi[i] > lo[i] then
+			for k = lo[i], hi[i] do
+				local o = D[k]
+				if k ~= pick and ((o.kids and d.kids) or (o.row == d.row and o.align == d.align and math.abs(o.col - d.col) < 0.6 and (o.inv ~= d.inv or o.small ~= d.small)))
+					and cniOk(s, o, mem, loose) then
+					maybe = true
+					if (o.kids and d.kids) or o.small ~= d.small then sizeKnown = false end
+				end
+			end
+		end
+		if mem and not loose and s.n:sub(1, 1) == "{" then mem[s.n] = { lo[i], hi[i] } end
+		if d.isText and s.v:find("%S") and #out < 160 then
+			-- Could it just as well be somewhere else on the screen? Then it is marked "place not sure".
+			local where = 0
+			if hi[i] > lo[i] then
+				for k = math.max(start, lo[i]), hi[i] do
+					local o = D[k]
+					if k ~= pick and o.isText and (o.row ~= d.row or o.align ~= d.align or math.abs(o.col - d.col) >= 0.6) and not cniClash(used, o, s.v) then
+						local sure = cniOk(s, o, mem, loose)
+						if sure and sure >= best then where = 8 break end
+					end
+				end
+			end
+			out[#out + 1] = "[" .. d.row .. "," .. num(d.col, 1) .. "," .. d.align .. "," .. ((maybe and (4 + ((sizeKnown and d.small) and 1 or 0)) or ((d.small and 1 or 0) + (d.inv and 2 or 0))) + where) .. "," .. quote(s.v) .. "]"
+			local row, x = used[d.row] or {}, cniCell(d, s.v)
+			used[d.row] = row
+			for k = 1, #s.v do
+				if s.v:byte(k) ~= 32 then row[x + k - 1] = true end
+			end
+		end
+		if s.kids and d.kids then
+			local l2, h2 = cniFit(s.kids, d.kids, mem, loose)
+			if l2 then cniEmit(s.kids, d.kids, l2, h2, mem, loose, out, used, maybe) end
+		end
+	end
+end
+
+local function cniTitleFits(page, title)
+	local d = page.title
+	if not title then return d == nil end
+	if not d then return false end
+	if d.text then return d.text == title end
+	for _, p in ipairs(d.pats) do
+		if title:match(p) then return true end
+	end
+	return false
+end
+
+-- One unit's screen as a message for the app. st: what is remembered about that unit.
+local function cniBuild(u, st, raw)
+	local head = '{"t":"cni","u":' .. u .. ',"p":'
+	local S = cniParse(raw)
+	if #S == 0 then return head .. 'null,"l":[]}' end
+	local pages = cniPagesList
+	local title
+	for _, s in ipairs(S) do
+		if s.n == "cni_title" then title = s.v break end
+	end
+	local page, lo, hi, loose = nil, nil, nil, false
+	if pages then
+		if st.page and title == st.title and not st.loose then -- still the page it was: the usual case
+			lo, hi = cniFit(S, st.page.roots, st.mems[st.page], false)
+			if lo then page = st.page else st.mems[st.page] = nil end
+		end
+		for pass = 1, 3 do -- 1: pages with this title; 2: the same, without checking how the values are written; 3: every page
+			if page then break end
+			local bestScore
+			for _, p in ipairs(pages) do
+				if pass == 3 or cniTitleFits(p, title) then
+					local l, h = cniFit(S, p.roots, nil, pass == 2)
+					if l then
+						local score = 0
+						for i = 1, #S do
+							local d = p.roots[l[i]]
+							if d.text and d.text ~= "" then score = score + 1 end
+						end
+						score = score * 1000 - #p.roots
+						if not bestScore or score > bestScore then page, bestScore, lo, hi, loose = p, score, l, h, pass == 2 end
+					end
+				end
+			end
+		end
+	end
+	st.page, st.title, st.loose = page, title, loose
+	local out = {}
+	if page then
+		if not loose and not st.mems[page] then st.mems[page] = {} end
+		cniEmit(S, page.roots, lo, hi, not loose and st.mems[page] or nil, loose, out, {}, false)
+		return head .. quote(page.name) .. ',"l":[' .. table.concat(out, ",") .. "]}"
+	end
+	-- A page that is not known (a new one in a game update, say): its text is still shown, one item a line.
+	local row = 0
+	local function list(items)
+		for _, s in ipairs(items) do
+			if s.v:find("%S") and #out < 60 then
+				if s.n == "cni_title" then out[#out + 1] = "[0,12.5,1,0," .. quote(s.v) .. "]"
+				elseif s.n == "cni_scratchpad" then out[#out + 1] = "[13,0,0,0," .. quote(s.v) .. "]"
+				elseif row < 12 then
+					row = row + 1
+					out[#out + 1] = "[" .. row .. ",0,0,0," .. quote(s.v) .. "]"
+				end
+			end
+			if s.kids then list(s.kids) end
+		end
+	end
+	list(S)
+	check("cniRaw:" .. tostring(title), "C-130J CNI page not recognised: " .. raw:gsub("%-%-%-%-%-%-%-%-+", "|"):gsub("%s+", " "):sub(1, 900))
+	return head .. '"?","l":[' .. table.concat(out, ",") .. "]}"
+end
+
+-- The three units are displays 8, 9 and 10 (pilot, copilot, third crew member) in the aircraft's device_init.lua. They
+-- are looked for by what they show, in case a game update moves them.
+local cni
+local function cniReset()
+	cni = { ids = { 8, 9, 10 }, at = 0, scanAt = 0, turn = 0, live = false, focus = nil, focusUntil = 0, unit = {} }
+	for u = 0, 2 do cni.unit[u] = { raw = nil, json = nil, sentAt = 0, mems = {} } end
+end
+cniReset()
+local function cniMarked(text) return type(text) == "string" and (text:find("cni_scratchpad", 1, true) or text:find("cni_title", 1, true)) ~= nil end
+local function cniFind()
+	local marked = {}
+	for id = 0, 40 do
+		local ok, text = pcall(list_indication, id)
+		if ok and cniMarked(text) then marked[#marked + 1] = id end
+	end
+	if #marked >= 3 then cni.ids = { marked[1], marked[2], marked[3] }
+	elseif #marked > 0 and (marked[1] < 8 or marked[#marked] > 10) then cni.ids = { marked[1], marked[1] + 1, marked[1] + 2 } end
+	if #marked > 0 then check("cniIds", "C-130J CNI screens are displays " .. table.concat(cni.ids, ", ")) end
+end
+-- Ten times a second one unit is read, each in turn (the one a key was just pressed on comes first for a moment). A
+-- screen is worked out again only when what it shows has changed, and sent then and every two seconds.
+local function cniStep(now, me)
+	if type(me.Name) ~= "string" or me.Name:sub(1, 6) ~= "C-130J" or type(list_indication) ~= "function" then return end
+	if now < cni.at then return end
+	cni.at = now + 0.09
+	-- The green EXEC lamp of each unit: a cockpit value (3990, 3992, 3994), read the way DCS documents for gauges and lamps.
+	local okPanel, panel = pcall(GetDevice, 0)
+	if okPanel and panel and type(panel.get_argument_value) == "function" then
+		local lamps = {}
+		for i, arg in ipairs({ 3990, 3992, 3994 }) do
+			local okArg, v = pcall(panel.get_argument_value, panel, arg)
+			lamps[i] = (okArg and type(v) == "number" and v > 0.3) and 1 or 0
+		end
+		local text = '{"t":"cnix","x":[' .. table.concat(lamps, ",") .. "]}"
+		if text ~= cni.lamps or now - (cni.lampsAt or 0) >= 2 then
+			if cni.lamps and text ~= cni.lamps then check("cniLamp", "C-130J CNI EXEC lamp seen changing: " .. text) end
+			cni.lamps, cni.lampsAt = text, now
+			send(text)
+		end
+	end
+	if cniPages() == nil then return end -- still reading the page layouts
+	if not cni.live and now >= cni.scanAt then
+		cni.scanAt = now + 10
+		cniFind()
+	end
+	local u = cni.turn
+	cni.turn = (u + 1) % 3
+	if cni.focus and now < cni.focusUntil then u = cni.focus end
+	local st = cni.unit[u]
+	local ok, raw = pcall(list_indication, cni.ids[u + 1])
+	if not ok or type(raw) ~= "string" then raw = "" end
+	if cniMarked(raw) then cni.live = true end
+	if raw ~= st.raw then
+		st.raw = raw
+		local built, json = pcall(cniBuild, u, st, raw)
+		if not built then check("cniFail", "C-130J CNI could not be read: " .. tostring(json)) end
+		st.json = built and json or ('{"t":"cni","u":' .. u .. ',"p":null,"l":[]}')
+		st.sentAt = 0
+	end
+	if now - st.sentAt >= 2 then
+		st.sentAt = now
+		send(st.json)
+	end
+end
+
+-- Keys. The app sends "cni <unit> <key>" back over the same local connection this script sends on (so it can only come from
+-- the app on this PC). Only the CNI-MU's own keys are accepted, only in a C-130J, and each is pressed and let go the way a
+-- mouse click does it (the cockpit's own clickable action). The key numbers are read from the aircraft's own files.
+local CNI_KEYS = {}
+for _, k in ipairs({ "COMM_TUNE", "TOLD", "NAV_CTRL", "INDEX", "MC_INDX", "DIR", "LEGS", "MARK", "IFF", "NAV_TUNE", "MSN", "CAPS", "EXEC", "NEXT", "PREV",
+	"DEL", "CLR", "KBD_DOT", "KBD_PLUSMINUS", "KBD_SLASH", "KBD_SPACE" }) do CNI_KEYS[k] = true end
+for i = 1, 12 do CNI_KEYS["SELECT_" .. i] = true end
+for i = 0, 9 do CNI_KEYS["KBD_" .. i] = true end
+for c = 65, 90 do CNI_KEYS["KBD_" .. string.char(c)] = true end
+local cniQueue, cniHeld, cniNext, ownName = {}, nil, 0, nil
+
+local function cniCommands() -- for each unit: its device number and its table of key numbers
+	if cniCmds ~= nil then return cniCmds end
+	cniCmds = false
+	local ok, why = pcall(function()
+		local a, b = cniRun("devices.lua", {}), cniRun("command_defs.lua", {})
+		local dev, out = a and rawget(a, "devices"), {}
+		for u, name in ipairs({ "P_CNI", "C_CNI", "AC_CNI" }) do
+			local id, keys = type(dev) == "table" and dev[name], b and rawget(b, name)
+			if type(id) ~= "number" or type(keys) ~= "table" then error(name .. " not found") end
+			out[u - 1] = { id, keys }
+		end
+		cniCmds = out
+		check("cnikeys", "C-130J CNI keys ready: devices " .. out[0][1] .. ", " .. out[1][1] .. ", " .. out[2][1] .. ", first key " .. tostring(out[0][2].SELECT_1))
+	end)
+	if not ok then check("cnikeys", "C-130J CNI keys not available: " .. tostring(why)) end
+	return cniCmds
+end
+
+local function cniPress(key, value)
+	local all = cniCommands()
+	local unit = all and all[key[1]]
+	local cmd = unit and unit[2][key[2]]
+	if type(cmd) ~= "number" or type(GetDevice) ~= "function" then return end
+	local dev = GetDevice(unit[1])
+	if dev then dev:performClickableAction(cmd, value) end
+end
+
+local function cniKeys(now) -- every frame: take what the app sent, press one key at a time
+	for _ = 1, 8 do
+		local msg = udp:receive()
+		if type(msg) ~= "string" then break end
+		local u, name = msg:match("^cni ([012]) ([%u%d_]+)$")
+		if u and CNI_KEYS[name] and #cniQueue < 40 then cniQueue[#cniQueue + 1] = { tonumber(u), name } end
+	end
+	if type(ownName) ~= "string" or ownName:sub(1, 6) ~= "C-130J" then -- not in a C-130J: nothing is ever pressed
+		cniQueue, cniHeld = {}, nil
+		return
+	end
+	if cniHeld and now >= cniHeld.at then
+		pcall(cniPress, cniHeld, 0)
+		cniHeld, cniNext = nil, now + 0.06
+	end
+	if not cniHeld and cniQueue[1] and now >= cniNext then
+		local key = table.remove(cniQueue, 1)
+		local ok, why = pcall(cniPress, key, 1)
+		if not ok then check("cniPressFail", "C-130J CNI key could not be pressed: " .. tostring(why)) end
+		key.at = now + 0.12
+		cniHeld = key
+		cni.focus, cni.focusUntil, cni.at = key[1], now + 1.5, 0 -- show the result of the key at once
+	end
+end
+
+if type(LiveMapTest) == "table" then LiveMapTest.cniPages, LiveMapTest.cniBuild = cniPages, cniBuild end -- for dev-tools/cni-pages.lua only; DCS has no such table
+
 local function sendSys(now, me)
 	if now >= nextStores then
 		nextStores = now + STORES_EVERY
@@ -490,7 +1188,7 @@ local function sendSys(now, me)
 		',"rpm":', both(e.RPM, 1), ',"temp":', both(e.Temperature, 0),
 		',"chaff":', num(type(snares) == "table" and snares.chaff or nil, 0),
 		',"flare":', num(type(snares) == "table" and snares.flare or nil, 0),
-		',"stores":', stores, ',"f16":', cockpit(me), ',"ehsi":', ehsi(now, me), ',"f18":', hornet(now, me), ',"c130":', hercules(now, me),',"warn":[', table.concat(warn, ","), "]}",
+		',"stores":', stores, ',"f16":', cockpit(me), ',"ehsi":', ehsi(now, me), ',"ded":', ded(now, me), ',"f18":', hornet(now, me), ',"c130":', hercules(now, me),',"warn":[', table.concat(warn, ","), "]}",
 	}))
 end
 
@@ -619,20 +1317,28 @@ local function open()
 	nextShots, shotsFlying = 0, false
 	checked, checkedCount, fuel, nextFuel = {}, 0, nil, 0
 	nextSys, nextStores, stores = 0, 0, "null"
+	cniReset() -- a new mission: the screens' items get new names
+	cniQueue, cniHeld, cniNext, ownName = {}, nil, 0, nil
 	note("sending to " .. HOST .. ":" .. PORT)
 end
 
 local function step()
 	if not udp then return end
 	local now = socket.gettime()
+	pcall(cniKeys, now)
 	if now < nextOwn then return end
 	nextOwn = now + OWN_EVERY
 	local me = ask(LoGetSelfData)
+	ownName = me and me.Name or nil
 	readFuel(now, me)
 	sendOwn(me)
 	if me and me.LatLongAlt and now >= nextSys then
 		nextSys = now + SYS_EVERY
 		sendSys(now, me)
+	end
+	if me and me.LatLongAlt then
+		local ok, why = pcall(cniStep, now, me)
+		if not ok then check("cniStepFail", "C-130J CNI: " .. tostring(why)) end
 	end
 	if now >= nextUnits then
 		nextUnits = now + UNITS_EVERY
